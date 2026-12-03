@@ -1,0 +1,17 @@
+{
+  "version": "squat-ground-joint-reference-v1",
+  "source_type": "measured_local_demonstration_not_universal_standard",
+  "demo_id": "stu2_70",
+  "label": "示范A第一段 · 低位邻域",
+  "frame_ids": [178, 179, 180, 181, 182, 183, 184],
+  "source_sha256": "209e2621c2980f95c96b877d2b828b19c4921c65cf4caea7bc0adfeb053030ac",
+  "side": "right",
+  "measurement_file": "outputs/04-实验分析与复核/reviews/teaching-ground-joint-20261118-v1/measurements.json",
+  "shank_forward_range_deg": [15.183923, 17.308025],
+  "thigh_above_parallel_range_deg": [-3.061219, 6.773696],
+  "knee_internal_range_deg": [70.378993, 80.359432],
+  "qualification": "source-bound skeleton recomputation plus RGB contact-edge candidates; local image-plane comparison, not clinical limits",
+  "parallel_tolerance_deg": 8,
+  "comparison_margin_deg": 8,
+  "ground_confirmation_required": true
+}

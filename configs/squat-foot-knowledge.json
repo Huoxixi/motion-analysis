@@ -1,0 +1,113 @@
+{
+  "schema": "squat-front-foot-knowledge-v1",
+  "version": "squat-front-foot-knowledge-20261115-v2",
+  "task": "bodyweight_squat",
+  "default_policy": "selected_basic_shoulder_forward_goal",
+  "automatic_use": "qualitative_instruction_matched_to_model_image_evidence",
+  "automatic_posture_rating": false,
+  "centimeter_or_true_ground_angle_targets": null,
+  "sources": {
+    "REF-SQUAT-COACH-001": {
+      "title": "ACE：Bodyweight Squat",
+      "institution": "American Council on Exercise",
+      "url": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "version": "Undated page; Steps 1, 4–6; checked 2026-11-15",
+      "source_type": "official_exercise_instruction",
+      "adoption": "入门起始脚位及膝足配合、脚位稳定的教学提示；不直接变成二维合格阈值"
+    },
+    "REF-SQUAT-COACH-002": {
+      "title": "Matthew Cain／ACE：体型与深蹲脚位",
+      "institution": "American Council on Exercise",
+      "url": "https://www.acefitness.org/resources/pros/expert-articles/7356/how-to-squat-properly-body-type-breakdown-anatomy-considerations/",
+      "version": "2019-08-14; practical stance guidance; checked 2026-11-15",
+      "source_type": "expert_educational_article",
+      "adoption": "按个人舒适度选择脚距／脚向，结合膝足配合与稳定；不设全员唯一站姿"
+    },
+    "REF-SQUAT-FOOT-001": {
+      "title": "Mayo Clinic：Squat exercise",
+      "institution": "Mayo Clinic",
+      "url": "https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/squat/vid-20084663",
+      "version": "2025-11-21; transcript starting position; checked 2026-11-15",
+      "source_type": "official_exercise_instruction_expert_review",
+      "adoption": "保留略宽于肩／脚尖向前这一不同起始方案；不与ACE脚位拼成唯一标准，不采用90度为本项目深度阈值"
+    }
+  },
+  "profiles": [
+    {
+      "id": "individual_comfort_and_knee_foot_coordination",
+      "label": "舒适脚位与膝足配合",
+      "width_instruction": "以本人舒适、能稳定下蹲的脚距为起点",
+      "heading_instruction": "脚向应允许膝盖大致沿鞋头方向运动，不强求人人同一朝向",
+      "reference_ids": [
+        "REF-SQUAT-COACH-002",
+        "REF-SQUAT-COACH-001"
+      ],
+      "role": "default_instructional_policy_not_a_pose_verdict"
+    },
+    {
+      "id": "ace_beginner_example",
+      "label": "ACE入门示例",
+      "width_instruction": "略宽于髋的起始脚距",
+      "heading_instruction": "脚尖自然略向外",
+      "reference_ids": [
+        "REF-SQUAT-COACH-001"
+      ],
+      "role": "one_starting_example_not_universal"
+    },
+    {
+      "id": "mayo_beginner_example",
+      "label": "Mayo入门示例",
+      "width_instruction": "略宽于肩的起始脚距",
+      "heading_instruction": "脚尖向前",
+      "reference_ids": [
+        "REF-SQUAT-FOOT-001"
+      ],
+      "role": "different_starting_example_do_not_merge_with_ace"
+    }
+  ],
+  "rules": [
+    {
+      "id": "SQ-FOOT-WIDTH-001",
+      "label": "脚距保持或舒适试调",
+      "input": "source-timed qualified frontal heel/hip projections",
+      "output": "keep_or_single_variable_width_trial; not over-narrow/over-wide diagnosis",
+      "reference_ids": [
+        "REF-SQUAT-COACH-002",
+        "REF-SQUAT-COACH-001"
+      ]
+    },
+    {
+      "id": "SQ-FOOT-HEADING-001",
+      "label": "脚向保持或舒适试调",
+      "input": "per-foot heel-to-forefoot image direction relative to projected hip midline",
+      "output": "keep_natural_direction_or_qualitative_trial; no ground degrees or forced straightening",
+      "reference_ids": [
+        "REF-SQUAT-COACH-002",
+        "REF-SQUAT-COACH-001",
+        "REF-SQUAT-FOOT-001"
+      ]
+    }
+  ],
+  "hard_limits": [
+    "references disagree on starting stance; keep profiles separate",
+    "image projection does not establish optimal stance or ground foot yaw",
+    "no second-toe joint is observed; do not certify second-toe alignment",
+    "no comfort, pain, plantar pressure or stable floor contact is inferred",
+    "no clinical knee varus/valgus diagnosis",
+    "no forced problem or advice quantity when evidence is absent"
+  ],
+  "validation_status": "development_implementation_not_independent_guidance_effectiveness",
+  "practice_goal": {
+    "id": "basic_shoulder_forward",
+    "selected_by": "user_requirement_20261115",
+    "width_instruction": "肩宽附近到稍宽，作为舒适范围内的起始练习目标",
+    "width_numeric_band": null,
+    "heading_instruction": "以脚尖朝前作为本次起始练习目标，在舒适范围小幅试调",
+    "reference_ids": [
+      "REF-SQUAT-FOOT-001",
+      "REF-SQUAT-COACH-002"
+    ],
+    "role": "explicit_practice_goal_not_universal_pose_cutoff",
+    "source_note": "肩宽附近是用户指定下界；Mayo支持略宽肩/朝前的示例，个体限制沿ACE；没有合成数值合格区间"
+  }
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN" data-interface="review"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="text-scale" content="scale"><title>训练复盘 · 运动分析</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/motion-evaluation.css">
+  <link rel="stylesheet" href="/interface.css">
+  <link rel="stylesheet" href="/motion-analysis.css">
+  <link rel="stylesheet" href="/motion-review-charts.css">
+  <script type="module" src="/appearance.js"></script>
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101116">
+</head>
+<body>
+<header class="review-header"><a class="wordmark" href="/motion.html"><span aria-hidden="true">‹</span> 运动分析</a><div class="header-actions"><button id="open-saved">打开记录</button><button id="show-demo" aria-expanded="false" aria-controls="demo-section">动作示范</button></div></header>
+<main>
+<div class="page-title"><div><h1 id="review-title">训练复盘</h1><p id="review-status" role="status" aria-live="polite">正在加载…</p></div><label id="pose-picker" for="pose-select" hidden>选择片段 <select id="pose-select"></select></label></div>
+<div id="session-overview" hidden>
+  <div class="session-ledger" aria-label="本组摘要">
+    <div><span id="session-count-label">动作片段</span><strong id="session-count"></strong></div>
+    <div><span id="session-time-label">分析时长</span><strong id="session-complete"></strong></div>
+    <div><span>拍摄角度</span><strong id="session-views"></strong></div>
+  </div>
+  <nav class="review-tabs" aria-label="复盘内容"><button id="tab-overview" aria-pressed="true">整组趋势</button><button id="tab-evidence" aria-pressed="false">动作细节</button><button id="tab-coach" aria-pressed="false">训练解读</button></nav>
+  <section class="rep-navigation" aria-label="动作片段"><div id="rep-list" role="group" aria-label="选看片段"></div></section>
+  <p id="session-observations" hidden></p>
+</div>
+<section id="review-media" class="review-media" aria-labelledby="review-media-title" hidden><header><h2 id="review-media-title">片段预览</h2><span id="media-position"></span></header>
+  <div class="review-screen">
+    <video id="review-video" controls controlslist="nofullscreen" playsinline muted preload="metadata" hidden></video>
+    <canvas id="review-still" width="720" height="480" aria-label="当前证据帧的骨架" hidden></canvas>
+    <p id="review-media-empty" hidden></p>
+    <button id="review-enlarge" type="button" aria-label="放大画面" aria-expanded="false" aria-controls="review-media">放大</button>
+  </div>
+  <div class="review-transport"><button id="review-segment-play" hidden>播放这一段</button><button id="review-segment-details">查看该段细节</button></div>
+</section>
+<section id="review-charts" class="chart-section" aria-label="动作曲线" hidden></section>
+<section id="review-coach" class="review-coach" hidden>
+  <header><span class="coach-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 12a7 7 0 0 1-7 7H8l-5 3 1.4-5.4A8 8 0 1 1 20 12Z"/><path d="M7 12h3l1.5-3 2 6 1.5-3h2"/></svg></span><div><h2>训练解读</h2><p id="coach-context"></p></div></header>
+  <div id="coach-thread" aria-live="polite" aria-relevant="additions"></div>
+  <div id="coach-prompts" class="coach-prompts"></div>
+  <form id="coach-form"><label class="assistive-only" for="coach-question">输入训练问题</label><input id="coach-question" type="text" maxlength="300" placeholder="问问这次动作…" autocomplete="off"><button id="coach-send" aria-label="发送问题" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
+  <p id="coach-status" role="status" hidden></p>
+</section>
+<div class="report-toolbar">
+<div id="view-switch" class="view-switch" role="group" aria-label="分析视角" hidden><button id="view-side" aria-pressed="false">侧面</button><button id="view-front" aria-pressed="false">正面</button></div>
+<header id="flow-header" class="flow-header" hidden><div><p id="flow-position"></p><h2 id="flow-title" tabindex="-1">本次练习复盘</h2></div><button id="flow-explore">自由回看</button></header>
+</div>
+<section id="flow-overview" class="flow-screen" hidden></section>
+<section id="empty-state" class="empty-state"><div><h2 id="empty-title">回看你的训练</h2><p id="empty-description">选择已保存的骨架复盘文件，逐次查看动作、节奏和原始读数。</p><button id="empty-views" hidden>调整视角片段</button> <button id="empty-pick" hidden>重新框选人物</button> <button id="empty-open">选择复盘文件</button></div></section>
+<div class="report-grid">
+<section id="evidence-layout" class="evidence-layout" hidden aria-label="动作证据画面">
+<details id="pose-details" class="visual-column" open><summary>证据画面</summary>
+ <figure class="pose-figure"><figcaption><strong id="pose-caption">侧面低位</strong><span id="pose-time"></span></figcaption><div class="image-stage"><canvas id="pose-canvas" width="540" height="720" tabindex="0" aria-label="低位姿态；校准地面时可用方向键移动、回车选点、Esc取消"></canvas><p id="picture-missing" role="status" hidden></p></div><div class="image-actions"><button id="show-overlay" disabled aria-pressed="false">人物＋骨架</button><button id="show-skeleton" aria-pressed="true">骨架</button><button id="show-original" disabled aria-pressed="false">原片</button><button id="replay-source">回放动作</button></div></figure>
+ <figure id="knee-figure" class="knee-figure"><figcaption><strong id="detail-caption">髋—膝—踝放大</strong></figcaption><canvas id="knee-canvas" width="680" height="360" aria-label="当前姿态的所选关节局部放大"></canvas><p id="detail-missing" class="caption" hidden>当前部位缺少观测，可切换其他部位。</p></figure>
+</details>
+</section>
+<div class="measurement-panel">
+<section id="evaluation-summary" class="evaluation-summary" hidden aria-label="本次动作概览"></section>
+<div id="feedback-column" class="explanation-column" hidden>
+ <section id="advice-section" class="reading-section" hidden aria-label="动作反馈"><div id="advice-list"></div></section>
+</div>
+<section id="action-evidence" class="action-evidence" hidden><h2>这次下蹲</h2><button id="action-replay" class="action-range"></button><p id="action-boundary" class="caption"></p><div id="action-checkpoints" class="evidence-controls"></div><div class="detail-controls"><label for="detail-part">放大部位</label><select id="detail-part"><option value="leg">髋—膝—踝</option><option value="knee">膝关节</option><option value="ankle">踝与小腿</option><option value="trunk">肩—髋</option><option value="arm">肩—肘—腕</option></select><button id="detail-open" aria-controls="knee-figure">查看局部</button><button id="detail-replay">局部回放整段</button></div></section>
+<div id="ground-tools" class="ground-tools" hidden><button id="ground-inspect">查看地面线</button><button id="ground-confirm" hidden>确认这条线</button><button id="ground-calibrate">重新定位地面</button><p id="ground-hint" role="status" aria-live="polite" hidden></p></div>
+</div>
+</div>
+<details id="session-info" class="record-details" hidden><summary>分析信息</summary><p id="session-time-range"></p></details>
+<details id="record-details" class="record-details" hidden><summary>数据与来源</summary><p id="picture-note" class="caption"></p><p id="knee-values" class="caption"></p><ul id="feedback-basis"></ul><p id="inference-note" class="caption"></p></details>
+<section id="demo-section" class="demo-section" hidden aria-labelledby="demo-title">
+ <div class="section-heading"><div><h2 id="demo-title">对照动作，下一次怎么做</h2></div><button id="hide-demo">收起</button></div>
+ <div id="teaching-steps" class="teaching-steps"></div>
+ <a href="https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/" target="_blank" rel="noopener noreferrer">查看 ACE 自重深蹲教学</a>
+ <details id="historical-demos" open><summary>本机实测动作参考 · 非认证标准</summary>
+ <div class="demo-layout"><div><label for="demo-select">侧面动作参考</label><select id="demo-select"></select><media-controller id="demo-player"><video slot="media" id="demo-video" controls muted playsinline preload="metadata" aria-describedby="demo-features"></video><media-control-bar><media-play-button></media-play-button><media-time-range></media-time-range><media-time-display showduration></media-time-display><media-playback-rate-button rates="0.5 0.75 1"></media-playback-rate-button><media-fullscreen-button></media-fullscreen-button></media-control-bar></media-controller><p id="demo-range" class="caption"></p><div class="demo-controls"><button id="demo-play">回放参考动作</button><button id="demo-bottom">对齐到各自低位</button></div></div>
+ <figure class="demo-own"><figcaption><strong>本次低位</strong><span id="demo-own-time"></span></figcaption><canvas id="demo-current-canvas" width="540" height="720" aria-label="与示范并列的本次同帧姿态" hidden></canvas><p id="demo-own-note">打开本次复盘后，这里会显示本次低位姿态。</p></figure></div>
+ <figure class="demo-detail"><figcaption>示范髋—膝—踝 · 对应低位骨架</figcaption><canvas id="demo-detail-canvas" width="680" height="360" aria-label="参考动作低位的髋膝踝局部放大"></canvas></figure>
+ <p id="demo-features"></p><p id="demo-benefit"></p>
+ <label class="comparison-check" for="compare-compatible"><input id="compare-compatible" type="checkbox">两段均为侧面低位，地面线沿脚底方向</label>
+ <div id="demo-measurements"></div><p id="demo-comparison"></p>
+ <div class="demo-reading"><details><summary>实测依据与素材来源</summary><p id="demo-qualification"></p><p id="demo-source"></p></details><p id="demo-error" role="status"></p></div></details>
+</section>
+<div class="evaluation-actions"><button id="save-evaluation" hidden>保存本次评价</button><button id="embedded-demo" class="embedded-demo" hidden>教学标准</button></div>
+<section id="flow-summary" class="flow-screen" hidden></section>
+<footer id="flow-navigation" class="flow-navigation" hidden><p id="flow-hint"></p><div><button id="flow-back">上一步</button><button id="flow-skip">跳过本次</button><button id="flow-next">开始复盘</button></div></footer>
+</main><input id="saved-file" type="file" accept=".json,application/json" hidden><script type="module" src="/motion-player.js"></script><script type="module" src="/motion-analysis.js"></script>
+</body></html>
+

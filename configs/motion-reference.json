@@ -1,0 +1,13 @@
+{
+  "version": "motion-reference-20261105-v1",
+  "status": "research_candidates",
+  "sources": [
+    {"id": "REF-VALUE-005", "title": "Kinovea 2025.1 Guidelines to minimize errors", "url": "https://kinovea.readthedocs.io/en/latest/measurement/guidelines.html", "accessed": "2026-11-05", "adopted": "固定机位、运动平面、图像质量与二维测量边界", "status": "方案借鉴；拍摄引导已实现，测量有效性未验证"},
+    {"id": "REF-MOTION-001", "title": "Lorenzetti et al. (2018), How to squat?", "url": "https://link.springer.com/article/10.1186/s13102-018-0103-7", "correction_url": "https://link.springer.com/article/10.1186/s13102-020-0160-6", "accessed": "2026-11-05", "adopted": "参考须限定站距、脚角、经验、负重；已核2020正负号勘误", "status": "方案借鉴；未采用数值作为二维纠正阈值", "limitation": "原研究采用三维动捕、背部持杆及杠铃，不直接给出杯式深蹲标准"},
+    {"id": "REF-MOTION-002", "title": "Heiderscheit et al. (2011), Effects of step rate manipulation on joint mechanics during running", "url": "https://pubmed.ncbi.nlm.nih.gov/20581720/", "doi": "10.1249/MSS.0b013e3181ebedf4", "accessed": "2026-11-05", "adopted": "区分恒速跑步机、个体偏好步频与户外场景", "status": "方案借鉴；不采用统一步频或康复建议", "limitation": "不能由该实验推出所有人的最优步频或本项目测量准确率"}
+  ],
+  "rules": [
+    {"id": "squat-angle-reference", "tasks": ["bodyweight_squat", "goblet_squat"], "metric": "knee_flexion_deg", "phase": "bottom", "range": null, "enabled": false, "validation": "缺少与本项目二维定义、视角及两种动作分别匹配的有效参考；仅测量"},
+    {"id": "run-cadence-reference", "tasks": ["treadmill_run", "outdoor_run"], "metric": "verified_cadence", "phase": "continuous_running", "range": null, "enabled": false, "validation": "步数及落地事件未验证；双踝交替代理不是已验证步频"}
+  ]
+}

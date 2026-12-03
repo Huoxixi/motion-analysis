@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>训练记录 · 运动分析</title>
+  <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/motion-history.css">
+  <script type="module" src="/appearance.js"></script>
+</head>
+<body>
+  <nav class="topbar" aria-label="主导航"><a class="back" href="/motion-studio.html#train"><span aria-hidden="true">‹</span> 运动分析</a></nav>
+  <main>
+    <header><div><h1>训练记录</h1><p id="count" aria-live="polite">正在读取本机记录…</p></div>
+      <button class="primary" id="import" type="button">导入复盘</button>
+      <input type="file" accept=".json,application/json" id="file" hidden>
+    </header>
+    <div class="toolbar">
+      <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="filter" placeholder="搜索动作或记录" aria-label="搜索动作或记录"></label>
+      <button type="button" id="compare" aria-pressed="false">对比训练</button>
+    </div>
+    <p id="message" role="status"></p>
+    <button type="button" id="retry-history" hidden>重新读取</button>
+    <div id="records"></div>
+    <div id="compare-tray" hidden><span id="selection" aria-live="polite"></span><button id="compare-go" type="button" class="primary">查看对比</button></div>
+  </main>
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-head"><h2 id="sheet-title">训练对比</h2><button type="button" id="close" aria-label="关闭">×</button></div>
+    <div id="sheet-body"></div>
+  </dialog>
+  <script type="module" src="/motion-history.js"></script>
+</body></html>
+

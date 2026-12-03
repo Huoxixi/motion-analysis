@@ -1,0 +1,270 @@
+/* System materials are reserved for navigation and transient controls. Report and media surfaces stay opaque. */
+html[data-interface] {
+  color-scheme: light dark;
+  --canvas: light-dark(#f2f2f7,#101116);
+  --surface: light-dark(#fff,#1c1c21);
+  --fill: light-dark(#ededf2,#2c2c33);
+  --label: light-dark(#17181d,#f5f5f7);
+  --secondary: light-dark(#585b67,#b5b6c0);
+  --separator: light-dark(#d9d9e2,#393941);
+  --tint: light-dark(#005dc8,#82b9ff);
+  --tint-hover: light-dark(#034ca6,#b3d4ff);
+  --on-tint: light-dark(#fff,#082144);
+  --tint-fill: light-dark(#e4eeff,#223550);
+  --tint-line: light-dark(#abc9f2,#435c7e);
+  --aux: light-dark(#9e5000,#ffba75);
+  --glass: light-dark(rgb(253 253 255 / var(--material-opacity,.77)),rgb(34 35 42 / var(--material-opacity,.77)));
+  --glint: light-dark(rgb(255 255 255 / .96),rgb(255 255 255 / .16));
+  --edge: light-dark(rgb(48 48 66 / .12),rgb(255 255 255 / .14));
+  --float-shadow: 0 8px 26px light-dark(#181a3812,#0004), inset 0 1px 0 var(--glint);
+  --card-shadow: 0 2px 6px light-dark(#20244307,#0002);
+  --face: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --spring: cubic-bezier(.2,.82,.24,1);
+}
+html[data-interface][data-appearance="light"] { color-scheme: light; }
+html[data-interface][data-appearance="dark"] { color-scheme: dark; }
+/* Map the existing editor-specific names at both scopes, including embedded routes. */
+html[data-interface], html[data-interface] body:is(body,.studio-editor[data-studio-mode],.embedded) {
+  --bg: var(--canvas); --ground: var(--canvas); --deck: var(--canvas);
+  --paper: var(--surface); --panel: var(--surface); --chrome: var(--surface);
+  --line: var(--separator); --ink: var(--label); --text: var(--label); --muted: var(--secondary);
+  --inset: var(--fill); --hover: var(--fill); --accent: var(--tint); --accent-hover: var(--tint-hover);
+  --accent-ink: var(--on-tint); --selected: var(--tint-fill); --accent-dim: var(--tint-fill); --accent-line: var(--tint-line);
+  --report-surface: var(--surface); --report-inset: var(--fill); --report-border: var(--separator); --report-mint: light-dark(#8ab5ec,#5485c5);
+  --media: #11151a; --black: var(--media);
+  font-family: var(--face);
+  background: var(--canvas); color: var(--label);
+}
+html[data-interface] body:is(body,.studio-editor[data-studio-mode],.embedded) { color-scheme: inherit; }
+html[data-interface] :is(button,input,select,textarea) { font-family: inherit; }
+html[data-interface] ::selection { color: var(--label); background: var(--tint-fill); }
+html[data-interface] :focus-visible { outline: 3px solid var(--tint); outline-offset: 3px; }
+html[data-interface] :is(progress,input) { accent-color: var(--tint); }
+html[data-interface] :where(button,a,summary) { -webkit-tap-highlight-color: transparent; }
+html[data-interface] :is(button.primary:not(:disabled),a.button.primary) { color: var(--on-tint); }
+html[data-interface] button.primary:disabled { color: var(--secondary); background: var(--fill); border-color: var(--edge); }
+html[data-interface="capture"]:has(body.embedded) { background: var(--canvas); }
+html[data-interface] :is(.settings-grid,.setting-field,.axis-inputs) :is(input,select),
+html[data-interface] :is(.model-controls,.model-toolbar,.motion-group-filter,.motion-repetition-select) select {
+  border-radius: 12px; border: 1px solid var(--separator); background: var(--fill); color: var(--label);
+}
+html[data-interface] :is(.motion-overview,.motion-group-report,.analysis-detail,.catalogue,.model-controls,.model-toolbar,
+  .video-layout>.preview,.video-layout>.panel,.stages>section,.measurement-panel,.motion-quick-card,.people-panel) {
+  border-color: var(--edge); border-radius: 20px; background: var(--surface); box-shadow: var(--card-shadow);
+}
+html[data-interface] :is(.topbar,.review-header,.app-header,.view-controls,.flow-navigation,
+  .tools-menu,.studio-view-menu,.studio-setup-body,.save-menu,.studio-tools-body) {
+  background: var(--glass); backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  color: var(--label); border-color: var(--edge);
+}
+html[data-interface] :is(.tools-menu,.studio-view-menu,.studio-setup-body,.save-menu) {
+  padding: 8px; border-radius: 18px; box-shadow: var(--float-shadow);
+}
+html[data-interface] :is(.tools-menu,.save-menu) button { color: var(--label); }
+html[data-interface] :is(.input-switch,.media-options,.segments,.view-switch,#quick-topics) {
+  width: fit-content; max-width: 100%; background: var(--fill); color: var(--label); border: 0;
+  border-radius: 15px; padding: 4px; gap: 2px;
+}
+html[data-interface] :is(.input-switch,.media-options,.view-switch,#quick-topics)>button,
+html[data-interface] .segments label {
+  display: inline-flex; justify-content: center; align-items: center; border: 0; border-radius: 11px;
+  background: transparent; color: var(--secondary); min-height: 36px; margin: 0;
+}
+html[data-interface] :is(.input-switch,.media-options,.view-switch,#quick-topics)>button[aria-pressed=true],
+html[data-interface] :is(.segments label:has(:checked),.embedded .framing input:checked+label) {
+  background: var(--surface); color: var(--tint); box-shadow: 0 1px 4px var(--edge); font-weight: 650;
+}
+html[data-interface] .segments input { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+html[data-interface] .segments label:has(:focus-visible) { outline: 3px solid var(--tint); outline-offset: 1px; }
+html[data-interface] :is(.video-layout .toggle,.view-controls label,.controls label):has(input[type=checkbox]) { cursor: pointer; gap: 9px; }
+html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay) {
+  appearance: none; position: relative; flex: none; width: 44px; min-width: 44px;
+  height: 26px; min-height: 26px; margin: 0; padding: 0; border: 1px solid var(--separator);
+  border-radius: 999px; background: var(--fill); cursor: pointer;
+}
+html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay)::after {
+  content: ""; position: absolute; inset: 2px auto auto 2px; width: 20px; height: 20px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0005;
+}
+html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay):checked { background: var(--tint); border-color: var(--tint); }
+html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay):checked::after { translate: 18px 0; }
+html[data-interface] dialog {
+  color: var(--label); background: var(--surface); border: 1px solid var(--edge); border-radius: 24px;
+  max-width: calc(100% - 24px); max-height: calc(100dvh - 32px); box-shadow: 0 24px 80px #0003;
+  overscroll-behavior: contain;
+}
+html[data-interface] dialog::backdrop { background: rgb(12 18 23 / .38); backdrop-filter: blur(3px); }
+.sheet-grip { display: none; }
+html[data-interface="motion"] .motion-group-note { border-radius: 14px; background: var(--tint-fill); }
+html[data-interface="motion"] .motion-group-note h4 { color: var(--tint); }
+html[data-interface="motion"] .motion-overview { padding: clamp(12px,2vw,22px); }
+html[data-interface="motion"] .motion-overview-metrics { gap: 8px; }
+html[data-interface="motion"] .motion-overview-metrics div { border-radius: 12px; padding: 8px 10px; }
+html[data-interface="motion"] .motion-overview-metrics dd { color: var(--label); font-size: 1.12rem; }
+html[data-interface="motion"] .motion-overview-charts canvas { background: var(--surface); border-radius: 12px; }
+html[data-interface="motion"] .motion-tempo-down { color: var(--tint); }
+html[data-interface="motion"] .motion-tempo-up { color: var(--aux); }
+html[data-interface="motion"] body.studio-editor[data-studio-mode=motion].empty .stage,
+html[data-interface="skeleton"] .stage:has(.empty:not([hidden])),
+html[data-interface="model"] .viewer:has(#model-empty:not([hidden])),
+html[data-interface="privacy"] .studio-privacy .stage:has(:is(.empty-state,.camera-empty):not([hidden])) {
+  background: var(--surface); color: var(--label); border-radius: 22px; border-color: var(--edge);
+}
+html[data-interface="motion"] .motion-import-tips { border: 0; border-radius: 16px; background: var(--fill); padding: 18px 20px; }
+html[data-interface="motion"] .motion-import-tips li:first-child { border-top: 0; }
+html[data-interface="motion"] body.studio-editor[data-studio-mode] :is(#more-tools>summary,.studio-view-menu,.studio-setup-body,.tools-menu) {
+  background: var(--glass); color: var(--label); border-radius: 15px;
+}
+html[data-interface="motion"] .motion-group-head { background: var(--surface); }
+html[data-interface="motion"] .motion-import-status[data-state=error] { color: light-dark(#a1392e,#ff9d90); }
+html[data-interface="review"] .review-header, html[data-interface="examples"] .topbar { border-color: var(--edge); }
+html[data-interface="examples"] .catalogue-disclosure summary { color: var(--label); }
+html[data-interface="model"] .view-controls { color: var(--label); background: var(--glass); box-shadow: var(--float-shadow); }
+html[data-interface="model"] #model-empty p { color: var(--secondary); }
+html[data-interface="model"] :is(.model-toolbar,.model-controls) { padding: 18px; }
+html[data-interface="skeleton"] .empty svg, html[data-interface="privacy"] .empty-mark {
+  border-radius: 16px; background: var(--tint-fill); color: var(--tint);
+}
+html[data-interface="privacy"] :is(.people-panel,.empty-state,.camera-empty,.transport,.contextbar,dialog) {
+  color: var(--label); background-color: var(--surface);
+}
+html[data-interface="privacy"] :is(.stage-message,.media-status) { color: #fff; }
+html[data-interface="privacy"] .empty-state h1 { color: var(--label); }
+html[data-interface="privacy"] .stage:has(:is(.empty-state,.camera-empty):not([hidden])),
+html[data-interface="model"] .view-controls { color-scheme: inherit; }
+html[data-interface="capture"] .stages section, html[data-interface="capture"] details {
+  padding: 14px; background: var(--surface); border: 1px solid var(--edge); border-radius: 20px;
+}
+html[data-interface="capture"] :is(#status,#framing-help,.framing legend,header p) { color: var(--secondary); }
+html[data-interface="capture"] :is(button,select,.file,.framing label) {
+  background: var(--fill); color: var(--label); border-color: var(--edge); border-radius: 14px;
+}
+html[data-interface="capture"] :is(#camera,#start) { border-radius: 999px; background: var(--tint); color: var(--on-tint); }
+html[data-interface="capture"] .framing label { margin-right: 4px; }
+html[data-interface="capture"] .framing input:checked+label { background: var(--tint-fill); color: var(--tint); }
+html[data-interface="capture"] .stages :is(img,video,iframe,.empty-frame) { border-radius: 12px; }
+/* Page-specific controls keep the same input and timeline geometry as the underlying editors. */
+html[data-interface] .connection-dot { background: var(--secondary); }
+html[data-interface] .connected .connection-dot { background: var(--tint); }
+html[data-interface="motion"] .studio-editor .motion-overview-lane button[data-view=side] { background: var(--tint); }
+html[data-interface="motion"] .studio-editor .motion-overview-lane button[data-view=front] { background: light-dark(#9abdf2,#687dab); }
+html[data-interface="motion"] .studio-editor .motion-overview-lane button[data-view=unknown] { background: var(--separator); }
+html[data-interface="motion"] .studio-editor .motion-overview-phases button {
+  background: var(--tint-fill); border-color: var(--tint-line); color: var(--tint);
+}
+html[data-interface="motion"] .studio-editor .motion-overview-phases button[data-phase=up] {
+  background: light-dark(#fff0dd,#413020); border-color: light-dark(#ddbe9c,#6c5036); color: var(--aux);
+}
+html[data-interface="motion"] .motion-group-frames button { border-radius: 11px; }
+html[data-interface="motion"] .motion-overview small, html[data-interface="motion"] .motion-group-spans small { color: var(--secondary); }
+html[data-interface="privacy"] .stage.dragging::after { background: var(--tint-fill); color: var(--tint); }
+html[data-interface="privacy"] :is(.stage-message,.toast) { color: var(--label); background: var(--surface); }
+html[data-interface="privacy"] input[type=range] { background: var(--separator); }
+html[data-interface="privacy"] :is(.view-options,.person-row) input { border-color: var(--secondary); }
+html[data-interface="model"] .viewer:has(#model-empty:not([hidden])) { color-scheme: inherit; }
+html[data-interface="skeleton"] .stage:has(.empty:not([hidden])) { color-scheme: inherit; }
+html[data-interface="skeleton"] .segments { width: 100%; }
+html[data-interface="capture"] .controls { padding: 12px; background: var(--surface); border-radius: 18px; border: 1px solid var(--edge); }
+html[data-interface="examples"] .example-option[aria-current=true] { box-shadow: inset 3px 0 0 var(--tint); }
+html[data-interface], html[data-interface] * { scrollbar-color: var(--separator) transparent; }
+/* Shared editing surfaces: the canvas is the subject, while related settings form inset lists. */
+html[data-interface] :is(.view-controls,.tools-menu,.save-menu,.studio-view-menu,.studio-tools-body) {
+  box-shadow: var(--float-shadow); border: 1px solid var(--edge);
+}
+html[data-interface] :is(.timeline,.transport,.report-toolbar,.viewer-toolbar,.studio-command-row) {
+  color: var(--label); font-variant-numeric: tabular-nums;
+}
+html[data-interface] :is(.viewer-toolbar,.report-toolbar) {
+  padding: 10px 14px; border-radius: 18px; background: var(--fill); border: 0;
+}
+html[data-interface] :is(.model-controls details,.source-details,.analysis-notes,.capture-instructions li) { border-color: var(--separator); }
+html[data-interface] :is(.model-controls summary,.source-details summary,.catalogue-disclosure summary) {
+  min-height: 44px; align-content: center; color: var(--label); font-weight: 600;
+}
+html[data-interface=skeleton] .preview { overflow: hidden; }
+html[data-interface=skeleton] .timeline { border-top: 1px solid var(--edge); }
+html[data-interface=skeleton] .toggle { justify-content: space-between; min-height: 44px; }
+html[data-interface=skeleton] .toggle input { order: 1; }
+html[data-interface=skeleton] .panel section { padding: 20px; }
+html[data-interface=skeleton] .panel h2,html[data-interface=model] .model-controls h2,
+html[data-interface=capture] .stages h2 { font-weight: 680; letter-spacing: -.025em; }
+html[data-interface=model] .viewer { box-shadow: var(--card-shadow); border-radius: 22px; }
+html[data-interface=model] #model-empty .model-glyph,html[data-interface=skeleton] .empty svg,
+html[data-interface=privacy] .empty-mark {
+  display: inline-grid; place-items: center; box-sizing: border-box; width: 64px; height: 64px;
+  padding: 15px; margin: 0 0 12px; border-radius: 19px;
+  background: var(--tint-fill); color: var(--tint); stroke: currentColor;
+}
+html[data-interface=model] #model-empty h2,html[data-interface=skeleton] .empty h1,html[data-interface=privacy] .empty-state h1 {
+  margin-block: 4px 12px; font-size: clamp(1.35rem,2.3vw,2.1rem); font-weight: 700; letter-spacing: -.04em;
+}
+html[data-interface=privacy] .studio-privacy .contextbar,
+html[data-interface=privacy] .studio-privacy .transport {
+  background: var(--surface); border-color: var(--edge);
+}
+html[data-interface=privacy] .studio-privacy .privacy-input-settings summary { background: var(--fill); color: var(--label); }
+html[data-interface=motion] .studio-editor .motion-import-form {
+  padding: clamp(14px,2vw,24px); border: 1px solid var(--edge); border-radius: 20px; background: var(--surface);
+}
+html[data-interface=motion] .studio-editor .motion-import-tips { background: var(--fill); border: 0; }
+html[data-interface=review] .flow-header { color: var(--label); border-bottom: 1px solid var(--separator); }
+html[data-interface=review] .flow-navigation { border-radius: 18px; box-shadow: var(--float-shadow); }
+html[data-interface=examples] .example-option { border-radius: 12px; }
+html[data-interface=examples] .example-option[aria-current=true] { color: var(--tint); background: var(--tint-fill); box-shadow: none; }
+html[data-interface=capture] .stages h2 { padding-block: 2px 7px; }
+html[data-interface=capture] .controls { gap: 10px; }
+html[data-interface=capture] .framing input:checked+label { border-color: var(--tint-line); }
+html[data-interface] .sheet-grip:active { cursor: grabbing; }
+html[data-interface] :is(.input-switch,.segments,.media-options,.view-switch,.framing) { position: relative; isolation: isolate; }
+html[data-interface] .moving-selection { position: absolute; z-index: -1; pointer-events: none; transform-origin: top left; }
+html[data-interface] .selection-in-motion :is(button[aria-pressed=true],label:has(input:checked),input:checked+label) {
+  background: transparent; box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay):active::after { width: 23px; }
+  html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay):checked:active::after { translate: 15px 0; }
+}
+@media (pointer: coarse) {
+  html[data-interface] :is(.segments label,.media-options button,.view-switch button,.module-tools a,.input-tab) { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  html[data-interface] dialog {
+    box-sizing: border-box; position: fixed; inset: auto 0 0; width: 100%; max-width: 100%;
+    max-height: calc(94dvh - env(safe-area-inset-top)); margin: 0;
+    padding-bottom: max(20px,env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0;
+  }
+  html[data-interface] dialog::before { content: none; }
+  html[data-interface] dialog .sheet-grip {
+    display: grid; place-items: center; width: 70px; min-height: 24px; height: 24px;
+    margin: 0 auto; padding: 0; border: 0; background: transparent; touch-action: none; cursor: grab;
+  }
+  html[data-interface] .sheet-grip::before { content: ""; width: 32px; height: 5px; border-radius: 5px; background: var(--secondary); opacity: .6; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-interface] :where(button,a,summary,select) { transition: background-color .16s, color .16s, border-color .16s, scale .22s var(--spring); }
+  html[data-interface] :where(button:not(:disabled),a,summary):active { scale: .975; }
+  html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay)::after { transition: translate .22s var(--spring); }
+  html[data-interface] dialog { --sheet-from: 0 12px; transition: opacity .19s, translate .25s var(--spring), display .25s allow-discrete, overlay .25s allow-discrete; }
+  html[data-interface] dialog:not([open]) { opacity: 0; translate: var(--sheet-from); }
+  html[data-interface] dialog[open] { opacity: 1; translate: 0 0; }
+  @starting-style { html[data-interface] dialog[open] { opacity: 0; translate: var(--sheet-from); } }
+  html[data-interface] :is(details[open]>.tools-menu,details[open]>.studio-view-menu,.save-menu:not([hidden])) { animation: menu-in .18s var(--spring); }
+  @keyframes menu-in { from { opacity: 0; translate: 0 -4px; } }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) { html[data-interface] dialog { --sheet-from: 0 50px; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-interface] *, html[data-interface] *::before, html[data-interface] *::after {
+    scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important;
+  }
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html[data-interface] { --glass: var(--surface); --edge: var(--secondary); --float-shadow: none; }
+  html[data-interface] dialog::backdrop { backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  html[data-interface] :is([aria-current=page],[aria-pressed=true],.segments label:has(:checked)) { outline: 2px solid Highlight; outline-offset: -2px; }
+  html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay) { appearance: auto; }
+  html[data-interface] :is(#use-avatar,#show-rig,#body-motion-priority,#show-finger-overlay)::after { content: none; }
+}
+

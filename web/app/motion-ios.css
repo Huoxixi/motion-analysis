@@ -1,0 +1,145 @@
+/* Shared design tokens for the hosted workspace, including its embedded pages. */
+:is([data-motion-auth],[data-motion-account]) {
+  color-scheme: light;
+  --ios-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ios-canvas: #f2f2f7;
+  --ios-paper: #fff;
+  --ios-fill: #e9e9f0;
+  --ios-ink: #19191e;
+  --ios-muted: #585964;
+  --ios-line: #d7d7df;
+  --ios-blue: #005ec9;
+  --ios-on-blue: #fff;
+  --ios-selected: #e5efff;
+  --ios-red: #a52836;
+  --ios-gutter: clamp(16px, 3.5vw, 36px);
+  --ios-radius: 18px;
+  --ios-control: 44px;
+  --ios-title: clamp(1.875rem, 3.7vw, 2.375rem);
+  --ios-heading: 1.3125rem;
+  --ios-body: 1.0625rem;
+  --ios-caption: .875rem;
+  --ios-content: 1180px;
+  --ios-sheet: 24px;
+  background: var(--ios-canvas);
+  color: var(--ios-ink);
+  font-family: var(--ios-font);
+}
+:is([data-motion-auth],[data-motion-account])[data-appearance=dark] {
+  color-scheme: dark;
+  --ios-canvas: #111116; --ios-paper: #1e1e25; --ios-fill: #2b2b34; --ios-ink: #f5f5fa;
+  --ios-muted: #b9b9c8; --ios-line: #3c3c47; --ios-blue: #8cbfff; --ios-on-blue: #111f39;
+  --ios-selected: #253755; --ios-red: #ff9ca7;
+}
+@media (prefers-color-scheme: dark) {
+  :is([data-motion-auth],[data-motion-account]):not([data-appearance=light]) {
+    color-scheme: dark;
+    --ios-canvas: #111116; --ios-paper: #1e1e25; --ios-fill: #2b2b34; --ios-ink: #f5f5fa;
+    --ios-muted: #b9b9c8; --ios-line: #3c3c47; --ios-blue: #8cbfff; --ios-on-blue: #111f39;
+    --ios-selected: #253755; --ios-red: #ff9ca7;
+  }
+}
+:is([data-motion-auth],[data-motion-account]) :where(button,input,textarea,select) { font-family: var(--ios-font); }
+:is([data-motion-auth],[data-motion-account]) :where(a,button,input,textarea,select,summary):focus-visible {
+  outline: 2px solid var(--ios-blue); outline-offset: 3px;
+}
+:is([data-motion-auth],[data-motion-account]) ::selection { background: var(--ios-selected); color: var(--ios-ink); }
+[data-motion-account] {
+  --face: var(--ios-font);
+  --font: var(--ios-font);
+  --canvas: var(--ios-canvas);
+  --surface: var(--ios-paper);
+  --fill: var(--ios-fill);
+  --label: var(--ios-ink);
+  --secondary: var(--ios-muted);
+  --separator: var(--ios-line);
+  --tint: var(--ios-blue);
+  --on-tint: var(--ios-on-blue);
+  --tint-fill: var(--ios-selected);
+  --edge: var(--ios-line);
+  --bg: var(--ios-canvas);
+  --card: var(--ios-paper);
+  --ink: var(--ios-ink);
+  --sub: var(--ios-muted);
+  --blue: var(--ios-blue);
+  --blue-bg: var(--ios-selected);
+  --switch: var(--ios-fill);
+  --line: var(--ios-line);
+  --glass: color-mix(in srgb, var(--ios-paper) 88%, transparent);
+}
+[data-motion-account] body { font-family: var(--ios-font); }
+[data-motion-account]:not([data-interface]) body { background: var(--ios-canvas); }
+[data-motion-account] .top {
+  min-height: 66px; padding-inline: max(var(--ios-gutter), calc((100% - var(--ios-content)) / 2));
+  background: var(--glass); border-color: var(--ios-line);
+}
+[data-motion-account] .top .brand { font-size: 1.0625rem; letter-spacing: -.02em; gap: 8px; }
+[data-motion-account] .top .brand img { width: 29px; height: 29px; border-radius: 8px; }
+[data-motion-account] .top nav { background: var(--ios-fill); box-shadow: none; border: 0; border-radius: 14px; }
+[data-motion-account] .top nav a { border-radius: 11px; padding-inline: 15px; }
+[data-motion-account] .top #settings { background: transparent; border: 0; }
+[data-motion-account] #preferences { border-radius: var(--ios-sheet); padding: 20px var(--ios-gutter); }
+[data-motion-account] #preferences h2 { font-size: var(--ios-heading); letter-spacing: -.025em; }
+[data-motion-account] #preferences button { box-shadow: none; }
+[data-motion-account] #preferences a { text-decoration: none; }
+[data-motion-account] .account-group { margin-top: 22px; padding-inline: 14px; border-radius: var(--ios-radius); background: var(--ios-fill); }
+[data-motion-account] .account-group > * { min-height: var(--ios-control); }
+[data-motion-account] .account-group > * + * { border-top: 1px solid var(--ios-line); }
+[data-motion-account] .account-group strong { color: var(--ios-muted); font-weight: 500; }
+[data-motion-account] .sign-out { border: 0; border-radius: 0; background: none; color: var(--ios-red); text-align: start; padding: 0; width: 100%; }
+[data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .guide-content { max-width: var(--ios-content); gap: 16px; }
+[data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .capture-guide { background: transparent; box-shadow: none; }
+[data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .motion-hero {
+  min-height: 0; padding: 24px var(--ios-gutter); border-radius: var(--ios-radius); border: 0; background: var(--ios-paper);
+}
+[data-motion-account] .motion-hero-art { display: none; }
+[data-motion-account] .motion-hero-copy { width: 100%; max-width: none; }
+[data-motion-account] body.studio-editor .motion-hero-copy h2 { color: var(--ios-ink); font-size: var(--ios-title); letter-spacing: -.03em; }
+[data-motion-account] body.studio-editor .motion-hero-copy p { color: var(--ios-muted); font-size: var(--ios-body); margin: 9px 0 18px; max-width: 36em; }
+[data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .motion-hero-actions #guide-choose {
+  border-radius: 12px; background: var(--ios-blue); color: var(--ios-on-blue);
+}
+[data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .motion-hero-actions #guide-choose:disabled {
+  background: var(--ios-fill); color: var(--ios-muted);
+}
+[data-motion-account][data-interface=motion] .studio-editor .motion-import-layout > section { border: 0; border-radius: var(--ios-radius); }
+[data-motion-account] body.studio-editor .motion-import-layout h3 { font-size: var(--ios-heading); letter-spacing: -.025em; }
+[data-motion-account] :is(.motion-group-report,.motion-overview,.motion-review-desk,.session-overview,.analysis-detail) {
+  border-radius: var(--ios-radius); box-shadow: none;
+}
+[data-motion-account] :is(#review-title,.embedded main > header h1) { font-size: var(--ios-title); letter-spacing: -.03em; }
+[data-motion-account] body.embedded main { padding-inline: var(--ios-gutter); }
+[data-motion-account] body.embedded .group { border-radius: var(--ios-radius); }
+[data-motion-account]:not([data-interface]) body.embedded :is(button.primary:not(:disabled), .open-link) {
+  background: var(--ios-blue); color: var(--ios-on-blue); border-radius: 12px;
+}
+[data-motion-account] :where(.record-main,.record-choice,.review-tabs button,.motion-intake-link) { min-height: var(--ios-control); }
+[data-motion-account] :where(.comparison,.angle-table,.motion-metric,.record-main small) { font-variant-numeric: tabular-nums; }
+[data-motion-account] :is(.motion-hero,.motion-import-layout,.capture-guide) { scroll-margin-bottom: 20px; }
+[data-motion-account] .motion-import-status:empty { display: none; }
+[data-motion-account] :where(.top nav a, .record-main, .motion-intake-link, .review-tabs button) { border-radius: 13px; }
+@keyframes ios-sheet-arrive { from { opacity: .55; transform: translateY(12px); } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion-account] dialog[open] { animation: ios-sheet-arrive .22s cubic-bezier(.16,1,.3,1); }
+  [data-motion-account] :where(.top nav a,.motion-intake-link,.review-tabs button,.record-main) {
+    transition: background-color .16s ease, color .16s ease, transform .14s ease;
+  }
+  [data-motion-account] :where(.motion-intake-link,.review-tabs button,.record-main):active:not(:disabled) { transform: scale(.985); }
+}
+@media (max-width: 680px) {
+  [data-motion-account] .top { min-height: calc(52px + env(safe-area-inset-top)); }
+  [data-motion-account] .top nav {
+    width: min(400px, calc(100% - 24px)); border: 1px solid var(--ios-line); padding: 4px;
+    border-radius: 20px; background: var(--glass); box-shadow: 0 4px 16px #17152a13;
+  }
+  [data-motion-account] .top nav a { padding: 4px 5px; border-radius: 15px; font-size: .75rem; }
+  [data-motion-account] .top nav a[aria-current=page] { box-shadow: none; background: var(--ios-selected); }
+  [data-motion-account] #preferences { border-radius: var(--ios-sheet) var(--ios-sheet) 0 0; padding-bottom: max(22px,env(safe-area-inset-bottom)); }
+  [data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .motion-import-layout { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  [data-motion-account] .top nav, [data-motion-account] .top { background: var(--ios-paper); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-motion-account] :is(.top nav a,.record-main,.auth-primary) { transition: none; }
+}

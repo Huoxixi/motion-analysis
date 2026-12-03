@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-motion-auth>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090d18">
+  <title>邀请码注册 · 运动分析</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/motion-ios.css">
+  <link rel="stylesheet" href="/motion-sign-in.css">
+  <script type="module" src="/appearance.js"></script>
+  <script src="/motion-sign-in.js" defer></script>
+</head>
+<body>
+  <header class="auth-bar"><a href="/login" class="auth-link"><span class="chevron back" aria-hidden="true"></span>返回登录</a></header>
+  <main class="auth-main">
+    <img class="auth-mark" src="/icon.svg" width="54" height="54" alt="">
+    <h1>创建账号</h1>
+    <form action="/register" method="post" data-auth-form data-busy="正在创建…">
+      <div class="auth-group">
+        <div class="auth-row" data-field="invite"><label for="invite">邀请码</label><input id="invite" name="invite" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="邀请码" required maxlength="32"></div>
+        <div class="auth-row" data-field="user"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="用户名" required minlength="2" maxlength="32" aria-describedby="register-help"></div>
+        <div class="auth-row" data-field="password"><label for="password">新密码</label><div class="auth-secret"><input id="password" name="password" type="password" autocomplete="new-password" enterkeyhint="go" placeholder="密码 · 至少 12 个字符" required minlength="12" maxlength="128"><button class="auth-toggle" type="button" aria-controls="password" aria-label="显示密码" aria-pressed="false" hidden></button></div></div>
+      </div>
+      <p class="auth-help" id="register-help">用户名可用字母、数字、下划线或连字符。</p>
+      <!-- form-error -->
+      <button class="auth-primary" type="submit">创建账号</button>
+    </form>
+  </main>
+</body>
+</html>

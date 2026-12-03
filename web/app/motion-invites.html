@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN" data-motion-auth data-auth-management>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>邀请码 · 运动分析</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/motion-ios.css">
+  <link rel="stylesheet" href="/motion-sign-in.css">
+  <script type="module" src="/appearance.js"></script>
+  <script src="/motion-sign-in.js" defer></script>
+</head>
+<body>
+  <header class="auth-bar"><a href="/" class="auth-link"><span class="chevron back" aria-hidden="true"></span>返回运动分析</a></header>
+  <main class="auth-main">
+    <h1>邀请码</h1>
+    <p class="auth-intro">每个邀请码可供一人注册，7 天后失效。</p>
+    <form action="/invites" method="post"><button class="auth-primary" name="action" value="create">生成邀请码</button></form>
+    <!-- form-error -->
+    <!-- invite-result -->
+    <h2>待使用</h2>
+    <ul class="invite-list"><!-- invite-rows --></ul>
+  </main>
+</body>
+</html>

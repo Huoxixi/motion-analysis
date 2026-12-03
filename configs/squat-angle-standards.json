@@ -1,0 +1,172 @@
+{
+  "schema": "squat-angle-standards-v1",
+  "version": "squat-angle-standards-20261116-v2",
+  "checked_date": "2026-11-16",
+  "sources": {
+    "REF-SQUAT-RANGE-001": {
+      "title": "Straub & Powers：深蹲生物力学临床评论",
+      "url": "https://ijspt.scholasticahq.com/article/94600-a-biomechanical-review-of-the-squat-exercise-implications-for-clinical-practice",
+      "version": "IJSPT 2024;19(4):490–501; DOI10.26603/001c.94600; Squat Depth, Stance Width, Fig5; level of evidence5; checked2026-11-16"
+    },
+    "REF-SQUAT-RANGE-002": {
+      "title": "Stone等：深蹲术语与生物力学",
+      "url": "https://www.mdpi.com/2076-3417/14/5/1977",
+      "version": "2024;14(5):1977; section4; internal-angle convention; checked2026-11-16"
+    },
+    "REF-SQUAT-COACH-001": {
+      "title": "ACE：自重深蹲",
+      "url": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "version": "steps4–6; parallel/almost-parallel, stop conditions; checked2026-11-16"
+    },
+    "REF-SQUAT-FOOT-001": {
+      "title": "Mayo Clinic：自重深蹲视频",
+      "url": "https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/squat/vid-20084663",
+      "version": "2025-11-21; transcript90-degree teaching goal; checked2026-11-16"
+    }
+  },
+  "entries": [
+    {
+      "id": "DEPTH-IJSPT",
+      "metric": "knee_flexion",
+      "zero": "straight_leg",
+      "unit": "degrees",
+      "bands": [
+        {
+          "label": "partial/shallow",
+          "min": 0,
+          "max": 90
+        },
+        {
+          "label": "medium",
+          "min": 90,
+          "max": 110
+        },
+        {
+          "label": "full/deep",
+          "min": 110,
+          "max": 135
+        }
+      ],
+      "reference_id": "REF-SQUAT-RANGE-001",
+      "use": "operational depth taxonomy; not universal correctness or safety limits",
+      "domain": "sagittal anatomical depth terminology; not a validated camera-pose algorithm"
+    },
+    {
+      "id": "DEPTH-STONE",
+      "metric": "knee_internal_angle",
+      "zero": "opposite_to_flexion",
+      "unit": "degrees",
+      "bands": [
+        {
+          "label": "half",
+          "min": 80,
+          "max": 100
+        },
+        {
+          "label": "parallel",
+          "min": 60,
+          "max": 70
+        },
+        {
+          "label": "full",
+          "min": 40,
+          "max": 45
+        }
+      ],
+      "conversion": "knee_flexion=180-knee_internal_angle",
+      "reference_id": "REF-SQUAT-RANGE-002",
+      "use": "terminology comparison; do not mix with flexion degrees"
+    },
+    {
+      "id": "MAYO-BASIC",
+      "metric": "knee_angle",
+      "point": 90,
+      "reference_id": "REF-SQUAT-FOOT-001",
+      "use": "basic teaching stopping point; not max safe depth"
+    },
+    {
+      "id": "ACE-PARALLEL",
+      "metric": "thigh_relative_to_floor",
+      "target": "parallel_or_almost_parallel",
+      "reference_id": "REF-SQUAT-COACH-001",
+      "use": "separate geometry target; knee90 does not by itself establish thigh parallel"
+    },
+    {
+      "id": "STANCE-IJSPT",
+      "metric": "physical_stance_width_over_shoulder_width",
+      "bands": [
+        {
+          "label": "narrow",
+          "min": 0.75,
+          "max": 1
+        },
+        {
+          "label": "medium",
+          "min": 1,
+          "max": 1.5
+        },
+        {
+          "label": "wide",
+          "min": 1.5,
+          "max": 2
+        }
+      ],
+      "reference_id": "REF-SQUAT-RANGE-001",
+      "app_enabled": false,
+      "reason": "taxonomy not optimum; physical width/landmarks not equivalent to current projected heel ratio"
+    },
+    {
+      "id": "TRUNK-TIBIA-IJSPT",
+      "metric": "signed_trunk_minus_tibia",
+      "bands": [
+        {
+          "label": "neutral_load_bias",
+          "min": -10,
+          "max": 10
+        }
+      ],
+      "reference_id": "REF-SQUAT-RANGE-001",
+      "app_enabled": false,
+      "reason": "load-bias category, not correctness; inclination alone does not measure lumbar posture"
+    },
+    {
+      "id": "FOOT-YAW",
+      "app_enabled": false,
+      "reason": "image heel-forefoot axis is not ground-plane toe-out; source examples are not universal targets"
+    },
+    {
+      "id": "LUMBAR",
+      "app_enabled": false,
+      "reason": "no independent lumbar/pelvic measurement; no universal trunk-vertical target"
+    }
+  ],
+  "practice_goal": {
+    "id": "bodyweight_depth_classification_90_110",
+    "mode": "depth_classification_with_gentle_shallow_reminder",
+    "selection": "owner_depth_classification_request_20261116",
+    "label": "自重深蹲深度分类",
+    "unit": "度",
+    "straight_leg_degrees": 0,
+    "thresholds": {
+      "shallow_max": 90,
+      "medium_max": 110,
+      "reference_deep_max": 135
+    },
+    "support_radius_seconds": 0.1,
+    "support_policy": "at_least3_continuous_samples_both_sides_no_average",
+    "reference_ids": [
+      "REF-SQUAT-RANGE-001"
+    ],
+    "source_role": "90/110 category boundaries adapted from source taxonomy; user requested gentle reminder at <=90; labels above135 extend deep monotonically, not a validated safe range",
+    "projection_scope": "original bilateral 2D knee flexion readouts, not true3D angle certification",
+    "sentences": {
+      "shallow": "这次下蹲较浅；如果舒适、脚跟贴地，可以再蹲低一点。",
+      "medium": "这次属于中等深蹲，保持当前深度即可。",
+      "deep": "这次属于较深下蹲，不必刻意继续加深。",
+      "at_least_medium": "本次已达到中等及以上深度，保持即可。"
+    },
+    "above135_policy": "retain actual reading and deep label; no automatic shallower correction or safety claim",
+    "boundary_policy": "<=90 gentle reminder; (90,110] medium; >110 deep; cross-category both >90 at least medium; crossing90 withheld"
+  },
+  "independent_measurement_or_coaching_effect_verified": false
+}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN" data-motion-auth>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090d18">
+  <title>登录 · 运动分析</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/motion-ios.css">
+  <link rel="stylesheet" href="/motion-sign-in.css">
+  <script type="module" src="/appearance.js"></script>
+  <script src="/motion-sign-in.js" defer></script>
+</head>
+<body>
+  <header class="auth-bar"><span class="auth-brand"><img src="/icon.svg" width="28" height="28" alt="">运动分析</span><a class="auth-link" href="/register">用邀请码注册<span class="chevron" aria-hidden="true"></span></a></header>
+  <main class="auth-main">
+    <img class="auth-mark" src="/icon.svg" width="54" height="54" alt="">
+    <h1>登录</h1>
+    <form action="/login" method="post" data-auth-form data-busy="正在登录…">
+      <div class="auth-group">
+        <div class="auth-row" data-field="user"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="用户名" required maxlength="32"></div>
+        <div class="auth-row" data-field="password"><label for="password">密码</label><div class="auth-secret"><input id="password" name="password" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="密码" required maxlength="128"><button class="auth-toggle" type="button" aria-controls="password" aria-label="显示密码" aria-pressed="false" hidden></button></div></div>
+      </div>
+      <!-- form-error -->
+      <button class="auth-primary" type="submit">登录</button>
+    </form>
+  </main>
+</body>
+</html>

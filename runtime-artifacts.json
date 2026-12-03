@@ -1,0 +1,34 @@
+{
+  "models/baseline/detector.onnx": {
+    "sha256": "332e09ea9696e3401049b6c5314851db020b6430f85da159e65f37034ab3aee8",
+    "bytes": 35998962
+  },
+  "models/baseline/rtmw.onnx": {
+    "sha256": "bd033156e5104c4f5d2edfe0453e02661e30a2f3da453ec93c8764d561b83054",
+    "bytes": 229320930
+  },
+  "models/candidates/rtmo-t/rtmo-t-416.onnx": {
+    "sha256": "c66dfdb47312949b838e6cc8c968b16e07d361f72d4cf1b815a84313a0618289",
+    "bytes": 27365322
+  },
+  "models/candidates/yolov9-heads/yolov9_n_wholebody34_0100_1x3x640x640.onnx": {
+    "sha256": "a5ece478fc918787258afccd0b313e54319f8f39aeb1ceca11f27dbd269e78bc",
+    "bytes": 3221705
+  },
+  "web/app/assets/motion-sample-frames.jpg": {
+    "sha256": "1abe525dc7844dcee452940b30487bbb49cf64a4c09d3fb6355a09405b996b14",
+    "bytes": 663943
+  },
+  "web/app/assets/motion-sample.json": {
+    "sha256": "5b64ffe0a9b0f1b7868f07b2128ae13fd998d1002d4c255179a5cac765511bc5",
+    "bytes": 1854744
+  },
+  "web/app/assets/motion-sample.mp4": {
+    "sha256": "047284c99c66c26fd836b1abf93391a0d2ce21b5ec7abf3b83281e7eaa067423",
+    "bytes": 2033635
+  },
+  "web/app/assets/motion-sample.webm": {
+    "sha256": "9757750c28bd5a707a60235e1538ad8a6e3e9f8ea4334f2030577503ee891142",
+    "bytes": 533296
+  }
+}
