@@ -31,7 +31,7 @@ def main():
     subprocess.run([
         sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-index",
         "--find-links", str(args.wheels), "--no-compile", "--target", str(out / "src"),
-        "skeleton-motion-analysis==0.1.0", "-r", str(ROOT / "deploy/motion/requirements-linux.txt"),
+        "skeleton-motion-analysis==0.1.1", "-r", str(ROOT / "deploy/motion/requirements-linux.txt"),
     ], check=True)
     shutil.copytree(out / "src/skeleton_pose_assets", out, dirs_exist_ok=True)
     for name in ("web", "configs", "licenses"):
