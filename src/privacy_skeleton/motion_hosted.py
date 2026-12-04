@@ -23,6 +23,8 @@ from .motion_history import MotionHistory
 from .paths import ROOT
 
 SESSION_SECONDS = 8 * 60 * 60
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
 COOKIE = '__Host-motion_session'
 STATIC = {'/appearance.js', '/interface.css', '/interface-sheets.js', '/studio-source.js',
           '/squat-assessment.js', '/workbench-state.js', '/icon.svg'}
@@ -44,10 +46,10 @@ def create_account(path):
     username = input('运动分析用户名（2–32 位字母、数字、下划线或连字符）: ').strip()
     if not USERNAME.fullmatch(username):
         raise SystemExit('用户名格式不正确。')
-    password = getpass.getpass('设置运动分析密码（至少 12 位）: ')
+    password = getpass.getpass(f'设置运动分析密码（至少 {PASSWORD_MIN_LENGTH} 个字符）: ')
     confirmation = getpass.getpass('再输入一次运动分析密码: ')
-    if not 12 <= len(password) <= 128 or password != confirmation:
-        raise SystemExit('密码长度须为 12–128 位，两次输入必须一致。')
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH or password != confirmation:
+        raise SystemExit(f'密码长度须为 {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} 个字符，两次输入必须一致。')
     salt = secrets.token_bytes(24)
     record = {'username': username, 'salt': salt.hex(), 'digest': password_digest(password, salt).hex()}
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as out:
@@ -135,11 +137,12 @@ class HostedMotion:
         names = ['username', 'password', 'invite'] if register else ['username', 'password']
         try:
             username, password, *extra = self.read_form(request, names)
-            if len(username) > 32 or len(password) > 128:
+            if register and not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+                return render(400, f'密码须为 {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} 个字符。')
+            if len(username) > 32 or len(password) > PASSWORD_MAX_LENGTH:
                 raise ValueError()
-            if register and (not USERNAME.fullmatch(username) or len(password) < 12
-                             or not INVITE.fullmatch(extra[0].strip())):
-                return render(400, '请检查邀请码、用户名和密码格式。')
+            if register and (not USERNAME.fullmatch(username) or not INVITE.fullmatch(extra[0].strip())):
+                return render(400, '请检查邀请码和用户名格式。')
         except ValueError:
             return render(400, '请完整填写表单后重试。')
         if not self.login_gate.acquire(blocking=False):
