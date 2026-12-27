@@ -5,8 +5,10 @@ use their own temporary inputs and explicitly selected output compositions.
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,18 +29,19 @@ import numpy as np
 
 from .composition import draw_skeleton, skeleton_canvas, BODY_LINE_WIDTH, APP_BODY_LINE_WIDTH
 from .app_errors import AppRequestError
+from .motion_capacity import MotionTurns, cpu_budget
 from .live_geometry import guard_live_geometry
 from .output_layers import skeleton_alpha
 from .bgra_buffers import compose_bgra
 from .paths import ROOT, project_path
-from .tracking import OnlineTracks
+from .tracking import OnlineTracks, RecordedPoseTracks
 from .app_version import build_app_version
 from .motion import MotionAnalysis, VERSION as MOTION_VERSION, reference_library, DEFAULT_SUBJECT_MODE, TASKS as MOTION_TASKS
 from .motion_cached import CachedMotion, CACHE_ROUTE
 from .motion_history import MotionHistory, HISTORY_PREFIX, HISTORY_ID, REVIEW_LIMIT
 from sqlite3 import Error as HistoryDatabaseError
 from .motion_review import review_saved_report, MAX_REVIEW_BYTES
-from .motion_interpretation import interpret_motion
+from .motion_interpretation import coach_api_bases, interpret_motion, interpret_squat_history, validate_coach_api
 from .squat_demos import SquatDemos, DemoUnavailable, DEMO_ROUTE
 from .app_examples import (EXAMPLE_ID, MEDIA_ROUTE, ExampleCatalog,
                            ExampleUnavailable, RangeNotSatisfiable, byte_range)
@@ -127,12 +130,15 @@ class AppSession:
     touched_at: float = field(default_factory=time.monotonic)
     motion: MotionAnalysis | None = None
     scanned_pixels: dict[int, bytes] = field(default_factory=dict)
+    detection_cache: dict = field(default_factory=dict)
+    crop_cache: dict = field(default_factory=dict)
 
 
-def _default_pipeline(device: str):
+def _default_pipeline(device: str, *, detector_threads=4, pose_threads=4, compact_cpu=False):
     # Import/load models only after an explicitly submitted inference frame.
     from .baseline import BaselinePipeline
-    return BaselinePipeline(device=device, bind_pose_outputs=True)
+    return BaselinePipeline(device=device, bind_pose_outputs=True, detector_threads=detector_threads,
+                            pose_threads=pose_threads, compact_cpu=compact_cpu)
 
 
 def _default_display(device: str, policy: dict):
@@ -236,6 +242,8 @@ class AppState:
                 self.boundary_decoder = None
         else:
             self.boundary_decoder = boundary_decoder
+        self._share_boundary_pose = (boundary_decoder is _DEFAULT_BOUNDARY
+                                     and self.boundary_decoder is not None)
         # Explicit injected observation pipelines keep their original display
         # unless a paired display factory is supplied by that caller.
         frozen_policy = deepcopy(self.version_metadata.get('model_version', {}).get('display_policy', {}))
@@ -244,12 +252,23 @@ class AppState:
                                 if pipeline_factory is None else lambda _: None)
         self.display = None
         self.display_initialized = False
+        # One worker, used only by the local motion path and joined inside
+        # the existing inference gate. Independent models never share a run.
+        self.local_motion = False
+        self.builtin_motion = pipeline_factory is None
+        self.cpu_count = cpu_budget()
+        self.limited_cpu = device == 'cpu' and self.cpu_count <= 4
+        self.motion_turns = MotionTurns()
+        self.motion_worker = None
+        if device == 'cpu' and not self.limited_cpu and pipeline_factory is None and display_factory is None:
+            self.motion_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='motion-head')
         self.inference_gate = threading.Lock()
         self.session_lock = threading.Lock()
         self.review_gate = threading.BoundedSemaphore(2)
         self.interpret_gate = threading.BoundedSemaphore(2)
         self.active_session: AppSession | None = None
         self.hosted_sessions: dict[str, AppSession] = {}
+        self.coach_apis = {}
 
     def status(self, owner=None):
         with self.session_lock:
@@ -261,6 +280,8 @@ class AppState:
                 'project_root': ROOT.resolve().as_posix(),
                 'model_loaded': self.pipeline is not None,
                 'head_model_loaded': getattr(self.display, 'head', None) is not None,
+                'motion_cpu_budget': self.cpu_count,
+                'motion_cpu_graphs': getattr(self.pipeline, 'compact_models', []),
                 'session_active': active is not None,
                 'capabilities': dict(CAPABILITIES),
             }
@@ -304,7 +325,25 @@ class AppState:
             if build_app_version(self.device)['app_revision'] != self.version_metadata['app_revision']:
                 raise AppRequestError(409, 'app_update_required')
         if self.pipeline is None:
-            self.pipeline = self.pipeline_factory(self.device)
+            if self.builtin_motion and self.limited_cpu:
+                self.pipeline = self.pipeline_factory(self.device, detector_threads=self.cpu_count,
+                                                      pose_threads=min(self.cpu_count, 4), compact_cpu=True)
+            elif (self.local_motion and require_current and self.device == 'cpu'
+                    and self.cpu_count >= 16):
+                # YOLOX scales independently of RTMW. Leave pose and head
+                # reductions on the original thread counts.
+                self.pipeline = self.pipeline_factory(self.device, detector_threads=16)
+            else:
+                self.pipeline = self.pipeline_factory(self.device)
+            if self._share_boundary_pose and (self.local_motion or self.device == 'cpu'):
+                # Both passes use the same RTMW weights and crop geometry. The
+                # inference gate serializes their distinct input frames/crops.
+                pose = self.pipeline.pose
+                # A DirectML fallback must not silently change the independent
+                # boundary policy. Share only on the intended provider.
+                if (self.boundary_decoder.device == 'cpu' or
+                        'DmlExecutionProvider' in pose.session.get_providers()):
+                    self.boundary_decoder.local_pose = pose
         if not self.display_initialized:
             self.display = self.display_factory(self.device)
             self.display_initialized = True
@@ -319,6 +358,16 @@ class AppState:
         if cold and self.inference_gate.acquire(blocking=False):
             try:
                 self.prepare_observation_models(require_current=True)
+                if (self.local_motion and self._share_boundary_pose and
+                        task == 'bodyweight_squat' and self.boundary_decoder.model is None):
+                    # Initialize the same edge verifier with the other 2D
+                    # sessions. Never run inference before a frame arrives.
+                    try:
+                        from .candidates import RTMOTiny
+                        self.boundary_decoder.model = RTMOTiny(self.boundary_decoder.device)
+                    except Exception:
+                        # Lazy construction retries if a frame needs the verifier.
+                        pass
             finally:
                 self.inference_gate.release()
         else:
@@ -378,9 +427,11 @@ class AppState:
             session = self._require_unlocked(body['session_id'], owner)
             if session.motion is None:
                 raise AppRequestError(409, 'not_motion_session')
-            if not self.inference_gate.acquire(blocking=False):
-                raise AppRequestError(429, 'processing_busy')
-            try:
+        if not self.motion_turns.acquire(self.inference_gate, owner):
+            raise AppRequestError(429, 'processing_busy')
+        try:
+            with self.session_lock:
+                session = self._require_unlocked(body['session_id'], owner)
                 session.touched_at = time.monotonic()
                 report = session.motion.report(self.version_metadata['app_revision'])
                 runtime = {}
@@ -396,8 +447,8 @@ class AppState:
                     runtime['head'] = head.description()
                 report['runtime_execution'] = runtime
                 return report
-            finally:
-                self.inference_gate.release()
+        finally:
+            self.inference_gate.release()
 
     def review_saved(self, body):
         if not self.motion_version()['current']:
@@ -412,11 +463,26 @@ class AppState:
         finally:
             self.review_gate.release()
 
-    def interpret_saved(self, body):
+    def coach_config(self, body=None, *, owner=None):
+        with self.session_lock:
+            if body == {'action': 'clear'}:
+                self.coach_apis.pop(owner, None)
+            elif body is not None:
+                try:
+                    self.coach_apis[owner] = validate_coach_api(body)
+                except ValueError:
+                    raise AppRequestError(400, 'invalid_coach_api') from None
+            config = self.coach_apis.get(owner)
+        return {'bases': coach_api_bases(), 'configured': config is not None,
+                'base_url': config[0] if config else '', 'model': config[1] if config else ''}
+
+    def interpret_saved(self, body, *, owner=None, history=False):
         if not self.interpret_gate.acquire(blocking=False):
             raise AppRequestError(429, 'processing_busy')
         try:
-            return interpret_motion(body)
+            with self.session_lock:
+                config = self.coach_apis.get(owner)
+            return interpret_squat_history(body, config) if history else interpret_motion(body, config)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError):
             raise AppRequestError(400, 'invalid_motion_interpretation') from None
         finally:
@@ -428,14 +494,53 @@ class AppState:
         observations = MotionAnalysis({'source_fps': fps, 'duration_seconds': duration,
                                        'subject_mode': DEFAULT_SUBJECT_MODE},
                                       observations_only=True)
-        return AppSession(secrets.token_urlsafe(24), motion=observations)
+        return AppSession(secrets.token_urlsafe(24), tracker=RecordedPoseTracks(), motion=observations)
 
-    def _locate_subject_candidates(self, frame):
+    def _selected_observations(self, frame, pose_inputs, proposals, frame_id, received_ns, local, memo=None):
+        # Empty crops may mean "entire frame" to a pose adapter.
+        if not pose_inputs:
+            return [], None
+        display = self.display
+
+        def heads():
+            if not hasattr(display, 'heads_for_selected_pose'):
+                return None
+            if parallel and len(proposals) == 1:
+                return display.head.detect(frame, frame_id, received_ns)
+            return display.heads_for_selected_pose(frame, pose_inputs[0], proposals, frame_id, received_ns)
+
+        def pose():
+            if memo is None:
+                return self.pipeline.pose_people(frame, pose_inputs)
+            return self.pipeline.pose_people(frame, pose_inputs, crop_cache=memo)
+
+        parallel = local and self.motion_worker is not None and getattr(display, 'head', None) is not None
+        if not parallel:
+            current = heads()
+            return pose(), current
+        future = self.motion_worker.submit(heads)
+        try:
+            rows = pose()
+        finally:
+            current = future.result()
+        return rows, current
+
+    def _locate_subject_candidates(self, frame, memo=None):
+        if memo is not None:
+            # Reuse only raw detector proposals. Tracking, selection and all
+            # time-dependent checks still execute with the new presentation time.
+            key = (frame.shape, hashlib.sha256(frame).digest())
+            if memo.get('key') == key:
+                memo['hits'] = memo.get('hits', 0) + 1
+                return deepcopy(memo['value'])
         locate = getattr(self.pipeline, 'locate_subject_candidates', self.pipeline.locate_people)
         proposals, detected = locate(frame)
         # A truncated candidate list cannot establish uniqueness even if the
         # first few boxes contain one plausible match. Keep the detection count.
-        return (proposals if detected == len(proposals) else []), detected
+        result = (proposals if detected == len(proposals) else []), detected
+        if memo is not None:
+            memo.update(key=key, value=deepcopy(result))
+        return result
 
     def infer(self, raw, token, frame_id, captured_at_ms, *, source_seconds=None, include_png=True,
               video_session=None, subject_scan=False, recorded_hand_refine=None, subject_check=False, owner=None):
@@ -449,7 +554,7 @@ class AppState:
         if video_session is None:
             with self.session_lock:
                 self._require_unlocked(token, owner)
-        if not self.inference_gate.acquire(blocking=False):
+        if not self.motion_turns.acquire(self.inference_gate, owner):
             raise AppRequestError(429, 'processing_busy')
         try:
             with self.session_lock:
@@ -496,7 +601,7 @@ class AppState:
                     self._require_unlocked(token, owner)
                 complete = detected == len(proposals)
                 return {'unique_candidate': complete and scan.has_unique_candidate(proposals, width, height)}
-            # All model calls are serialized. Only the track state belongs to
+            # Frame requests are serialized. Only the track state belongs to
             # this session; stop/reset never mutate it during observation.
             self.pipeline.tracker = session.tracker
             if subject_scan:
@@ -530,7 +635,8 @@ class AppState:
             selected_scope = video_session is None and scan is not None
             if selected_scope:
                 if cached is None:
-                    proposals, detected = self._locate_subject_candidates(frame)
+                    proposals, detected = self._locate_subject_candidates(
+                        frame, session.detection_cache if self.builtin_motion else None)
                     proposals = session.tracker.update(proposals, source_seconds)
                     # Evaluate ownership once with all current detector boxes.
                     _, scanned_status = scan.lock.select(proposals, width, height, source_seconds)
@@ -541,12 +647,9 @@ class AppState:
                                if scanned_status['status'] == 'locked' else [])
                 if len(pose_inputs) != 1:
                     pose_inputs = []
-                if pose_inputs and hasattr(self.display, 'heads_for_selected_pose'):
-                    current_heads = self.display.heads_for_selected_pose(
-                        frame, pose_inputs[0], proposals, frame_id, received_ns)
-                # Some pose adapters interpret an empty crop list as the entire
-                # image. No current owner means no pose call at all.
-                rows = self.pipeline.pose_people(frame, pose_inputs) if pose_inputs else []
+                rows, current_heads = self._selected_observations(
+                    frame, pose_inputs, proposals, frame_id, received_ns, owner is None,
+                    session.crop_cache if self.builtin_motion else None)
             elif cached is None:
                 rows, detected = self.pipeline.observe(
                     frame, source_seconds if session.motion is not None else time.monotonic())
@@ -587,6 +690,10 @@ class AppState:
                              if selection['status']=='locked' else [])
             boundary_audit = None
             if self.boundary_decoder is not None:
+                if (self._share_boundary_pose and self.boundary_decoder.device == 'dml'
+                        and self.boundary_decoder.local_pose is self.pipeline.pose
+                        and 'DmlExecutionProvider' not in self.pipeline.pose.session.get_providers()):
+                    self.boundary_decoder.local_pose = None
                 source_output_rows = output_rows
                 output_rows, boundary_audit = self.boundary_decoder.prepare(
                     frame, output_rows, frame_id=frame_id, capture_ns=received_ns)
@@ -691,6 +798,15 @@ class AppState:
                     measurement_started=time.monotonic()
                     result['motion_sample'] = session.motion.add(
                         rows, detected, width, height, frame_id, source_seconds,frame_bgr=frame)
+                    if selected_scope:
+                        if (self.local_motion and not self.limited_cpu and owner is None and session.motion.config['task'] == 'bodyweight_squat'
+                                and session.motion.subject_samples):
+                            subject = session.motion.subject_samples[-1]
+                            if subject.get('status') == 'locked' and 'box' in subject:
+                                result['twin_subject'] = deepcopy(subject)
+                        preview = session.motion.squat_preview()
+                        if preview is not None:
+                            result['squat_preview'] = preview
                     result['info']['ground_and_measurement_duration_ms']=round((time.monotonic()-measurement_started)*1000,3)
                 session.touched_at = time.monotonic()
             return result
@@ -704,7 +820,21 @@ class AppState:
 
 
 STATIC_FILES = {
+    '/motion-atlas.css': ('motion-atlas.css', 'text/css; charset=utf-8'),
+    '/motion-atlas.js': ('motion-atlas.js', 'text/javascript; charset=utf-8'),
+    '/motion-atlas-player.js': ('motion-atlas-player.js', 'text/javascript; charset=utf-8'),
+    '/motion-atlas-model.js': ('motion-atlas-model.js', 'text/javascript; charset=utf-8'),
+    **{'/assets/motion-atlas-' + figure + '.bin': ('assets/motion-atlas-' + figure + '.bin', 'application/octet-stream')
+       for figure in ('male', 'female')},
+    '/assets/motion-atlas.json': ('assets/motion-atlas.json', 'application/json; charset=utf-8'),
+    **{'/assets/motion-atlas-' + part + '.webp': ('assets/motion-atlas-' + part + '.webp', 'image/webp')
+       for part in ('icons', 'body', 'moves')},
     **{'/' + name: (name, kind) for kind, names in (
+        ('text/html; charset=utf-8', ('squat-room.html',)),
+        ('text/css; charset=utf-8', ('squat-room.css',)),
+        ('text/javascript; charset=utf-8', ('squat-room.js', 'squat-room-boot.js', 'squat-room-data.js', 'squat-room-launch.js', 'squat-twin.js')),
+        ('application/octet-stream', ('assets/squat-room.bin',)),
+        ('application/json; charset=utf-8', ('assets/squat-sample-rig3d.json',)),
         ('text/html; charset=utf-8', ('motion-studio.html', 'motion-history.html')),
         ('text/css; charset=utf-8', ('motion-studio.css', 'motion-history.css', 'motion-session.css', 'motion-review-charts.css')),
         ('text/javascript; charset=utf-8', ('motion-studio.js', 'motion-history.js', 'motion-history-store.js', 'motion-review-charts.js', 'motion-review-desk.js')),
@@ -753,6 +883,7 @@ STATIC_FILES = {
     '/motion.html': ('motion.html', 'text/html; charset=utf-8'),
     '/motion.css': ('motion.css', 'text/css; charset=utf-8'),
     '/motion.js': ('motion.js', 'text/javascript; charset=utf-8'),
+    '/squat-trim.js': ('squat-trim.js', 'text/javascript; charset=utf-8'),
     '/motion-state.js': ('motion-state.js', 'text/javascript; charset=utf-8'),
     '/motion-subject-retry.js': ('motion-subject-retry.js', 'text/javascript; charset=utf-8'),
     '/motion-source-rate.js': ('motion-source-rate.js', 'text/javascript; charset=utf-8'),
@@ -778,11 +909,31 @@ STATIC_FILES = {
 }
 
 
+class AppHTTPServer(ThreadingHTTPServer):
+    # Leave headroom for simultaneous module requests at startup.
+    request_queue_size = 32
+
+
 def create_server(port=4190, device='auto', *, state=None, example_catalog=None, demo_catalog=None, motion_history=None, hosted=None):
     """Bind only loopback. Tests may inject an in-memory fake model state."""
     app_state = state or AppState(device)
+    live = None
     if hosted is None:
-        raise ValueError('The motion service requires hosted account configuration.')
+        from .app_live import AppLive, GESTURE_DEMO, PREFIX as LIVE_PREFIX
+        from .app_video import RecordedVideo, MAX_VIDEO_BYTES
+        from .app_video_models import VideoModelLibrary, MAX_MODEL_PACKAGE
+        from . import app_dance_avatars
+        from .squat_compute import SquatCompute
+        squat_compute = SquatCompute()
+        if state is None:
+            app_state.local_motion = not squat_compute.port
+        live = AppLive(app_state)
+        video = RecordedVideo(app_state)
+        video_models = VideoModelLibrary()
+    video_prefix = '/api/app/video-skeleton'
+    model_prefix = '/api/app/video-models'
+    job_route = re.compile(re.escape(video_prefix) + r'/([a-f0-9]{32})(?:/(.*))?$')
+    model_route = re.compile(re.escape(model_prefix) + r'/([a-f0-9]{64})/(asset|thumbnail)$')
     cached_motion = CachedMotion()
     history = motion_history if motion_history is not None else MotionHistory()
     if demo_catalog is None:
@@ -818,6 +969,13 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'same-origin' if hosted else 'no-referrer')
             self.send_header('Permissions-Policy', 'camera=(self), microphone=()')
+            if live is not None and self.path.startswith(LIVE_PREFIX):
+                self.send_header('Content-Security-Policy',
+                    "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+                    "style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; "
+                    "img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'; "
+                    "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
+                return
             # Media Chrome creates shadow-root styles. Only this read-only
             # analysis page permits inline CSS; scripts/connections stay local.
             analysis_route = self.path.split('?',1)[0] == '/motion-analysis.html'
@@ -831,13 +989,13 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                 digest = base64.b64encode(hashlib.sha256(import_map.encode()).digest()).decode()
                 script_policy = "script-src 'self' 'sha256-" + digest + "'; "
             style_policy = ("style-src 'self' 'unsafe-inline'; "
-                            if analysis_route else "style-src 'self'; ")
+                            if analysis_route or graphics_page == '/squat-room.html' else "style-src 'self'; ")
             self.send_header('Content-Security-Policy',
                 "default-src 'self'; " + script_policy + style_policy +
                 "img-src 'self' blob: data:; media-src 'self' blob:; " +
                 ("connect-src 'self' blob:; " if has_import_map else "connect-src 'self'; ") + "object-src 'none'; base-uri 'none'; " +
                 ("frame-ancestors 'self'; " if analysis_route or self.path in
-                   ('/motion-studio.html?workspace=1', '/motion.html?workspace=1', '/motion.html?workspace=1&studio=1', '/motion-history.html?embedded=1', '/privacy.html?workspace=1', '/model-studio.html?workspace=1',
+                   ('/squat-room.html', '/motion-studio.html?workspace=1', '/motion.html?workspace=1', '/motion.html?workspace=1&studio=1', '/motion-history.html?embedded=1', '/privacy.html?workspace=1', '/model-studio.html?workspace=1',
                   '/video-skeleton.html?workspace=1')
                  else "frame-ancestors 'none'; ") + "form-action 'self'")
 
@@ -853,7 +1011,7 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                 return
             try:
                 self.wfile.write(data)
-            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            except (ConnectionError, TimeoutError):
                 pass
 
         def json_reply(self, status, value):
@@ -931,13 +1089,116 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                 raise AppRequestError(413, 'body_too_large')
             return length
 
+        def video_get(self):
+            try:
+                if self.path == model_prefix:
+                    return self.json_reply(200, {'models': app_dance_avatars.presets() + video_models.list(),
+                                                 'recent': video_models.recent()})
+                model = model_route.fullmatch(self.path)
+                if model:
+                    model_id, kind = model.groups()
+                    if kind == 'thumbnail':
+                        if app_dance_avatars.installed(model_id):
+                            return self.reply(200, app_dance_avatars.thumbnail(model_id), 'image/png')
+                        return self.reply(200, video_models.thumbnail(model_id), 'image/png')
+                    return self.file_reply(video_models.path(model_id), 'application/octet-stream', role_asset=True)
+                matched = job_route.fullmatch(self.path)
+                if not matched:
+                    return self.failure(404, 'not_found')
+                job_id, action = matched.groups()
+                job = video.get(job_id)
+                if not action:
+                    return self.json_reply(200, job.status())
+                if action == 'poses' and job.poses is not None:
+                    return self.json_reply(200, {'poses': job.poses})
+                if action == 'export':
+                    return self.json_reply(200, video.export_status(job))
+                output = re.fullmatch(r'output/([a-f0-9]{32})\.(mp4|blend)', action)
+                if output:
+                    with job.lock:
+                        export = video.export_status(job)
+                        if export['state'] == 'done' and export['id'] == output.group(1):
+                            folder = job.folder / job.export['folder'].name
+                            if output.group(2) == 'blend':
+                                if export['kind'] == 'native-dance':
+                                    return self.file_reply(folder / 'editable.blend', 'application/octet-stream')
+                            else:
+                                return self.file_reply(folder / 'output.mp4', 'video/mp4')
+                frame = re.fullmatch(r'(bones|original|scene)/(\d{1,4})', action)
+                if job.info and frame:
+                    kind, index = frame.group(1), int(frame.group(2))
+                    if index < job.count and (kind != 'scene' or (job.scene and job.scene['available'])):
+                        return self.reply(200, job.frame(kind, index).read_bytes(),
+                                          'image/png' if kind == 'bones' else 'image/jpeg')
+                return self.failure(404, 'not_found')
+            except AppRequestError as error:
+                return self.failure(error.status, error.code)
+            except (OSError, ValueError, KeyError, TypeError):
+                return self.failure(404, 'not_found')
 
+        def video_post(self):
+            content_type = self.headers.get('Content-Type', '').split(';')[0].strip()
+            try:
+                if self.path == model_prefix + '/recent' and content_type == 'application/json':
+                    model_id = json.loads(self.read_body(MAX_SESSION_BODY_BYTES))['id']
+                    if not isinstance(model_id, str) or not (
+                            app_dance_avatars.installed(model_id) or
+                            any(role['id'] == model_id for role in video_models.list())):
+                        return self.failure(404, 'not_found')
+                    return self.json_reply(200, {'recent': video_models.remember(model_id)})
+                if self.path == model_prefix and content_type == 'application/octet-stream':
+                    length = self.body_length(MAX_MODEL_PACKAGE)
+                    with tempfile.TemporaryFile() as package:
+                        remaining = length
+                        while remaining:
+                            block = self.rfile.read(min(1024 * 1024, remaining))
+                            if not block:
+                                raise AppRequestError(400, 'incomplete_body')
+                            package.write(block)
+                            remaining -= len(block)
+                        package.seek(0)
+                        return self.json_reply(200, video_models.save(package, length))
+                if self.path == video_prefix and content_type == 'application/octet-stream':
+                    return self.json_reply(200, video.start(self.rfile, self.body_length(MAX_VIDEO_BYTES),
+                        self.headers.get('X-Prepare-Avatar') == '1'))
+                matched = job_route.fullmatch(self.path)
+                if not matched:
+                    return self.failure(404, 'not_found')
+                job_id, action = matched.groups()
+                job = video.get(job_id)
+                frame = re.fullmatch(r'export/([a-f0-9]{32})/(\d{1,4})', action or '')
+                if frame and content_type == 'image/jpeg':
+                    jpeg = self.read_body(MAX_FRAME_BYTES)
+                    return self.json_reply(200, video.add_export_frame(
+                        job, frame.group(1), int(frame.group(2)), jpeg, _jpeg_dimensions(jpeg)))
+                if content_type != 'application/json':
+                    return self.failure(415, 'unsupported_content_type')
+                body = json.loads(self.read_body(MAX_SESSION_BODY_BYTES))
+                if action == 'prepare':
+                    return self.json_reply(200, video.prepare(job))
+                if action == 'cancel':
+                    job.cancel.set()
+                elif action == 'close':
+                    video.close(job)
+                elif action == 'export':
+                    return self.json_reply(200, video.begin_export(job, body['view'], body.get('model'), body.get('revision')))
+                elif action == 'cancel-export':
+                    video.stop_export(job)
+                else:
+                    return self.failure(404, 'not_found')
+                return self.json_reply(200, {'ok': True})
+            except AppRequestError as error:
+                return self.failure(error.status, error.code)
+            except (OSError, ValueError, KeyError, TypeError):
+                return self.failure(400, 'invalid_video_request')
 
         def do_GET(self):
             if hosted and not hosted.admit(self):
                 return
             if not hosted and not self.permitted():
                 return self.failure(403, 'request_not_allowed')
+            if self.path == '/api/app/motion/coach-config':
+                return self.json_reply(200, app_state.coach_config(owner=self.motion_account.id if hosted else None))
             if self.path == HISTORY_PREFIX or self.path.startswith(HISTORY_PREFIX + '/'):
                 try:
                     records = hosted.account_history(self.motion_account, history) if hosted else history
@@ -948,6 +1209,18 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                     return self.failure(error.status, error.code)
                 except (OSError, HistoryDatabaseError):
                     return self.failure(503, 'history_storage_unavailable')
+            if live is not None and self.path.startswith((video_prefix, model_prefix)):
+                return self.video_get()
+            if live is not None and self.path == LIVE_PREFIX + 'gesture-demo.webm':
+                return self.file_reply(GESTURE_DEMO, 'video/webm')
+            if live is not None and self.path.startswith(LIVE_PREFIX):
+                try:
+                    data, kind = live.get(self.path)
+                    return self.reply(200, data, kind)
+                except FileNotFoundError:
+                    return self.failure(404, 'not_found')
+                except (OSError, ValueError, KeyError):
+                    return self.failure(503, 'live_assets_unavailable')
             if self.path in ('/api/status', '/api/app/status'):
                 return self.json_reply(200, app_state.status(self.motion_account.id) if hosted else app_state.status())
             if self.path == '/api/app/motion/version':
@@ -1051,11 +1324,33 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                 return
             if not hosted and not self.permitted():
                 return self.failure(403, 'request_not_allowed')
-            if self.path in (HISTORY_PREFIX + '/save', HISTORY_PREFIX + '/remove'):
+            if not hosted and self.path == '/api/app/motion/twin':
+                if self.headers.get_content_type() != 'application/json':
+                    return self.failure(415, 'unsupported_content_type')
+                try:
+                    status, result = squat_compute.request(self.read_body(10_000_000))
+                except AppRequestError as exc:
+                    return self.failure(exc.status, exc.code)
+                return self.json_reply(status, result)
+            if self.path in (HISTORY_PREFIX + '/save', HISTORY_PREFIX + '/remove',
+                             HISTORY_PREFIX + '/compare-reference', HISTORY_PREFIX + '/explain-reference', HISTORY_PREFIX + '/set-reference'):
                 try:
                     records = hosted.account_history(self.motion_account, history) if hosted else history
                     if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                         return self.failure(415, 'unsupported_content_type')
+                    if self.path.endswith(('/compare-reference', '/explain-reference', '/set-reference')):
+                        try:
+                            args = json.loads(self.read_body(4096))
+                            if not isinstance(args, dict):
+                                raise ValueError()
+                            result = (records.set_squat_reference(args) if self.path.endswith('/set-reference')
+                                      else records.compare_squat_reference(args))
+                            if self.path.endswith('/explain-reference'):
+                                owner = self.motion_account.id if hosted else None
+                                result = app_state.interpret_saved(result, owner=owner, history=True)
+                        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                            return self.failure(400, 'invalid_history_request')
+                        return self.json_reply(200, result)
                     rid = self.headers.get('X-Review-Id', '')
                     if not HISTORY_ID.fullmatch(rid):
                         return self.failure(400, 'invalid_history_id')
@@ -1074,12 +1369,34 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                     return self.failure(error.status, error.code)
                 except (OSError, HistoryDatabaseError):
                     return self.failure(503, 'history_storage_unavailable')
+            if live is not None and self.path.startswith((video_prefix, model_prefix)):
+                return self.video_post()
+            if live is not None and self.path in tuple(LIVE_PREFIX + name for name in ('start', 'infer', 'hand-proposals', 'hand-preview', 'pose', 'stop','fast','refine-infer','refine-pose','refine-hand-proposals','refine-discard','body-frame')):
+                try:
+                    action = self.path.removeprefix(LIVE_PREFIX)
+                    content_type = self.headers.get('Content-Type', '').split(';', 1)[0].strip()
+                    if action == 'hand-preview' and content_type == 'image/jpeg':
+                        body = {'session_id': self.headers.get('X-Live-Session'),
+                                'seconds': float(self.headers['X-Source-Seconds']),
+                                'jpeg_bytes': self.read_body(200_000)}
+                    elif content_type == 'application/json':
+                        body = json.loads(self.read_body(MAX_FRAME_BYTES))
+                    else:
+                        return self.failure(415, 'unsupported_content_type')
+                    return self.json_reply(200, live.request(action, body))
+                except AppRequestError as error:
+                    return self.failure(error.status, error.code)
+                except (ValueError, KeyError, TypeError):
+                    return self.failure(400, 'invalid_live_request')
+                except Exception:
+                    return self.failure(503, 'live_processing_unavailable')
             json_routes = {
                 '/api/app/session': app_state.session_action,
                 '/api/app/motion/prepare': app_state.motion_prepare,
                 '/api/app/motion/report': app_state.motion_report,
                 '/api/app/motion/review': app_state.review_saved,
                 '/api/app/motion/interpret': app_state.interpret_saved,
+                '/api/app/motion/coach-config': app_state.coach_config,
             }
             scan_route = self.path == '/api/app/motion/subject-scan'
             check_route = self.path == '/api/app/motion/subject-check'
@@ -1098,7 +1415,8 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
                             and body.get('action') in ('start', 'reset') and 'motion' not in body):
                         raise AppRequestError(400, 'invalid_motion_config')
                     owner = ({'owner': self.motion_account.id} if hosted and self.path in
-                             ('/api/app/session', '/api/app/motion/report') else {})
+                             ('/api/app/session', '/api/app/motion/report', '/api/app/motion/interpret',
+                              '/api/app/motion/coach-config') else {})
                     return self.json_reply(200, json_routes[self.path](body, **owner))
                 if self.headers.get('Content-Type') != 'image/jpeg':
                     raise AppRequestError(415, 'unsupported_content_type')
@@ -1126,7 +1444,39 @@ def create_server(port=4190, device='auto', *, state=None, example_catalog=None,
             except Exception:
                 return self.failure(503, 'processing_unavailable')
 
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server = AppHTTPServer(('127.0.0.1', port), Handler)
     server.daemon_threads = True
     server.app_state = app_state
+    server.live = live
     return server
+
+
+def serve(port=4190, device='auto'):
+    server = create_server(port, device)
+    print(f'App ready: http://127.0.0.1:{server.server_port}/ ; camera remains off.', flush=True)
+    print(f"READY {server.server_port} {server.app_state.version_metadata['app_revision']}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        with server.app_state.session_lock:
+            server.app_state.active_session = None
+        server.server_close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Local skeleton-privacy App service')
+    parser.add_argument('--port', type=int, default=4190)
+    parser.add_argument('--device', choices=('auto', 'cpu', 'dml'), default='auto')
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error('port must be 1..65535')
+    if args.device == 'cpu' and os.name == 'nt' and os.environ.get('MOTION_CPU_PAIR') == '1':
+        from .motion_capacity import limit_local_cpu_pair
+        limit_local_cpu_pair()
+    serve(args.port, args.device)
+
+
+if __name__ == '__main__':
+    main()

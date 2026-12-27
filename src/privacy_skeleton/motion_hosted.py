@@ -1,4 +1,4 @@
-"""Invite-only deployment of the motion workspace behind HTTPS."""
+"""HTTPS motion workspace with invited accounts and isolated demo sessions."""
 
 import argparse
 import getpass
@@ -13,8 +13,10 @@ import re
 import secrets
 import shutil
 import sqlite3
+import tempfile
 import threading
 import time
+import weakref
 from urllib.parse import parse_qs, urlsplit
 
 from .app_errors import AppRequestError
@@ -23,17 +25,26 @@ from .motion_history import MotionHistory
 from .paths import ROOT
 
 SESSION_SECONDS = 8 * 60 * 60
+DEMO_SECONDS = 60 * 60
+DEMO_SLOTS = 32
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
 COOKIE = '__Host-motion_session'
 STATIC = {'/appearance.js', '/interface.css', '/interface-sheets.js', '/studio-source.js',
-          '/squat-assessment.js', '/workbench-state.js', '/icon.svg'}
+          '/squat-assessment.js', '/workbench-state.js', '/icon.svg',
+          '/squat-room.html', '/squat-room.css', '/squat-room.js', '/squat-room-data.js',
+          '/squat-room-boot.js', '/squat-room-launch.js', '/assets/squat-room.bin',
+          '/assets/squat-sample-rig3d.json'}
+ROOM_LIBS = {'/model-lib/three/build/three.module.min.js', '/model-lib/three/build/three.core.min.js'}
 READ_API = {'/api/app/status', '/api/app/motion/version', '/api/app/motion/reference',
-            '/api/app/motion/demos', '/api/app/motion/cached', '/api/app/motion/history'}
+            '/api/app/motion/demos', '/api/app/motion/cached', '/api/app/motion/history', '/api/app/motion/coach-config'}
 WRITE_API = {'/api/app/session', '/api/app/frame', '/api/app/motion/prepare',
              '/api/app/motion/subject-scan', '/api/app/motion/subject-check',
              '/api/app/motion/report', '/api/app/motion/review', '/api/app/motion/interpret',
-             '/api/app/motion/history/save', '/api/app/motion/history/remove'}
+             '/api/app/motion/coach-config',
+             '/api/app/motion/history/save', '/api/app/motion/history/remove',
+             '/api/app/motion/history/compare-reference', '/api/app/motion/history/explain-reference',
+             '/api/app/motion/history/set-reference'}
 LOGIN_ASSETS = {'/motion-sign-in.css': 'text/css; charset=utf-8',
                 '/motion-sign-in.js': 'text/javascript; charset=utf-8',
                 '/motion-hosted-client.js': 'text/javascript; charset=utf-8',
@@ -57,6 +68,19 @@ def create_account(path):
         out.write('\n')
 
 
+class DemoAccount:
+    """Never inserted into the member database. Keep storage alive for in-flight requests."""
+
+    admin = False
+    username = '访客'
+
+    def __init__(self):
+        self.id = 'demo-' + secrets.token_hex(16)
+        temporary = tempfile.TemporaryDirectory(prefix='motion-demo-')
+        weakref.finalize(self, temporary.cleanup)
+        self.history = MotionHistory(Path(temporary.name), disk_limit=128 * 1024**2)
+
+
 class HostedMotion:
     def __init__(self, origin, account_file):
         parsed = urlsplit(origin)
@@ -69,6 +93,7 @@ class HostedMotion:
         self.session_lock = threading.Lock()
         self.history_lock = threading.Lock()
         self.sessions = {}
+        self.demo_timers = {}
 
     @staticmethod
     def redirect(request, location, cookie=None):
@@ -99,15 +124,46 @@ class HostedMotion:
             session = self.sessions.get(token)
             if session and session[1] > time.monotonic():
                 return session[0]
-            self.sessions.pop(token, None)
+            if token not in self.demo_timers:
+                self.sessions.pop(token, None)
         return None
+
+    def end_session(self, token, state):
+        with self.session_lock:
+            revoked = self.sessions.pop(token, None)
+            timer = self.demo_timers.pop(token, None)
+        if timer:
+            timer.cancel()
+        if revoked:
+            state.end_hosted_session(revoked[0].id)
+            state.coach_config({'action': 'clear'}, owner=revoked[0].id)
+
+    def start_demo(self, request):
+        if request.motion_account:
+            return self.redirect(request, '/')
+        if request.headers.get('Transfer-Encoding') or request.headers.get('Content-Length', '0') != '0':
+            return request.failure(400, 'invalid_demo_request')
+        token = secrets.token_urlsafe(32)
+        timer = threading.Timer(DEMO_SECONDS, self.end_session, args=(token, request.server.app_state))
+        timer.daemon = True
+        with self.session_lock:
+            if len(self.demo_timers) >= DEMO_SLOTS:
+                busy = True
+            else:
+                busy = False
+                self.sessions[token] = (DemoAccount(), time.monotonic() + DEMO_SECONDS)
+                self.demo_timers[token] = timer
+                timer.start()
+        if busy:
+            return self.login_page(request, 429, '当前演示人数较多，请稍后重试。')
+        self.redirect(request, '/', self.cookie(token, DEMO_SECONDS))
 
     def finish_login(self, request, account):
         now = time.monotonic()
         token = secrets.token_urlsafe(32)
         with self.session_lock:
             self.sessions = {key: value for key, value in self.sessions.items()
-                             if value[1] > now and value[0].id != account.id}
+                             if key in self.demo_timers or (value[1] > now and value[0].id != account.id)}
             self.sessions[token] = (account, now + SESSION_SECONDS)
         request.server.app_state.end_hosted_session(account.id)
         self.redirect(request, '/', self.cookie(token, SESSION_SECONDS))
@@ -199,6 +255,8 @@ class HostedMotion:
 
     @staticmethod
     def account_history(account, history):
+        if isinstance(account, DemoAccount):
+            return account.history
         return history if account.admin else MotionHistory(history.directory / 'members' / account.id)
 
     def save_history(self, history, data, *args):
@@ -221,6 +279,9 @@ class HostedMotion:
         token = self.token(request)
         account = self.signed_in(token)
         request.motion_account = account
+        if request.path == '/demo' and post:
+            self.start_demo(request)
+            return False
         if path in ('/', '/login', '/register') and not query and not post:
             if account and path == '/':
                 request.path = '/motion-studio.html'
@@ -231,16 +292,16 @@ class HostedMotion:
                 self.login_page(request, register=path == '/register')
             return False
         if request.path in ('/login', '/register') and post:
+            if isinstance(account, DemoAccount):
+                self.redirect(request, '/')
+                return False
             self.auth_form(request, path == '/register')
             return False
         if request.path == '/invites':
             self.invite_page(request, account)
             return False
         if request.path == '/logout' and post:
-            with self.session_lock:
-                revoked = self.sessions.pop(token, None)
-            if revoked:
-                request.server.app_state.end_hosted_session(revoked[0].id)
+            self.end_session(token, request.server.app_state)
             self.redirect(request, '/', self.cookie('', 0))
             return False
         if not post and not query and path in LOGIN_ASSETS:
@@ -253,13 +314,16 @@ class HostedMotion:
         from .app_server import STATIC_FILES
         asset = (path in STATIC_FILES and (path in STATIC or path.startswith(('/motion-', '/motion.',
                      '/assets/motion-', '/vendor/media-chrome/')))) or path in (
-                     '/assets/motion-sample.mp4', '/assets/motion-sample.webm')
+                     '/assets/motion-sample.mp4', '/assets/motion-sample.webm') or (path in ROOM_LIBS and not query)
         history = re.fullmatch(r'/api/app/motion/history/[0-9a-f]{64}', path)
         allowed = (not query and path in WRITE_API) if post else (asset or (not query and (path in READ_API or history)))
         if not allowed:
             request.failure(404, 'not_found')
             return False
         if account:
+            if isinstance(account, DemoAccount) and path == '/api/app/motion/coach-config' and post:
+                request.failure(403, 'account_required')
+                return False
             if path.startswith('/api/') and request.headers.get('X-Motion-Account') != account.id:
                 request.reply(409, b'{"error":"account_changed"}', extra_headers={'X-Motion-Account-Changed': '1'})
                 return False
@@ -274,6 +338,17 @@ class HostedMotion:
 
     @staticmethod
     def adapt_page(filename, data, account):
+        demo = isinstance(account, DemoAccount)
+        if demo and filename == 'motion-studio.html':
+            data = data.replace(b'<!-- hosted-account -->', (
+                '<div class="account-group"><div class="setting"><span>访客演示</span>'
+                '<strong>有效期 1 小时</strong></div>'
+                '<p>本次记录仅供你查看，退出或到期后清除。需要保留时请先导出复盘文件。</p>'
+                '<form action="/logout" method="post"><button type="submit" class="sign-out">'
+                '退出演示并清除记录</button></form></div>').encode())
+            data = data.replace(b'<details id="coach-api-settings">', b'<details id="coach-api-settings" hidden>')
+            data = data.replace('本机训练记录'.encode(), '本次演示记录'.encode())
+            data = data.replace('>运动复盘</span>'.encode(), '>运动分析 · 演示</span>'.encode())
         replacements = {
             'motion-studio.html': {
                 '本机训练记录': '账户训练记录',
@@ -286,7 +361,6 @@ class HostedMotion:
             'motion-studio.js': {' · 运动复盘': ' · 运动分析'},
             'motion.html': {
                 '在本机分析最长 60 秒的训练视频。': '支持 60 秒以内的视频，抽帧上传分析。',
-                '回看你的动作': '开始训练分析',
                 '正在连接本机服务…': '正在连接分析服务…',
                 '>本机处理<': '>服务器分析<',
                 '<body': '<body data-hosted',
@@ -309,6 +383,8 @@ class HostedMotion:
                 data = data.replace(old.encode('utf-8'), new.encode('utf-8'))
         if filename in ('motion-studio.html', 'motion.html', 'motion-history.html', 'motion-analysis.html'):
             stamp = f'<html data-motion-account="{account.id}"' + (' data-motion-legacy' if account.admin else '')
+            if demo:
+                stamp += ' data-motion-demo'
             data = data.replace(b'<html', stamp.encode('ascii'), 1)
             data = data.replace(b'</head>', b'<link rel="stylesheet" href="/motion-ios.css">\n'
                                 b'<script src="/motion-hosted-client.js"></script>\n</head>', 1)

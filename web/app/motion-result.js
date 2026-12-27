@@ -53,6 +53,31 @@ export async function digest(value){
   const bytes=typeof value==='string'?new TextEncoder().encode(value):value;
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
 }
+// Older constant-rate exports occasionally included the last grid point
+// rounded to the exclusive end. Only accept this one identifiable case.
+function roundedLegacyEnd(f,p){
+  const c=p.report.config, v=p.presentation, hz=c.analysis_hz;
+  if(f!==p.frames.at(-1)||f.source_seconds!==v.end||c.source_rate_basis!=='constant'||
+    v.end!==(c.analysis_range?.end??c.duration_seconds)||!Number.isFinite(hz)||hz<=0)return false;
+  const start=c.analysis_range?.start??0;
+  const nominal=start+Math.round((v.end-start)*hz)/hz;
+  return nominal<v.end&&v.end-nominal<=.5e-6&&Math.round(nominal*1e6)/1e6===v.end;
+}
+function validateFrameClock(p,legacy){
+  const v=p.presentation,samples=new Map(p.report.samples.map(s=>[s.frame_id,s]));
+  let previous=-1;
+  for(const f of p.frames){
+    const s=samples.get(f.frame_id);
+    if(!s||f.source_seconds!==s.source_seconds||!Number.isFinite(f.source_seconds)||
+      f.source_seconds<previous+1e-8||f.source_seconds<v.start-1e-6||
+      (f.source_seconds>=v.end&&!(legacy&&roundedLegacyEnd(f,p)))||
+      f.jpeg!==null&&(typeof f.jpeg!=='string'||!/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(f.jpeg)||f.jpeg.length>4*1024*1024))
+      throw Error('复盘骨架帧或源时间无效。');
+    previous=f.source_seconds;
+    samples.delete(f.frame_id);
+  }
+  if(samples.size||p.report.samples.length!==p.frames.length)throw Error('复盘帧编号重复或缺失。');
+}
 export async function packResult(slot,readSkeleton,review){
   if(!slot.report||!slot.frames.length)throw Error('尚无可保存的结果。');
   const report=clone(slot.report),frames=[];let bytes=JSON.stringify(report).length;
@@ -65,6 +90,7 @@ export async function packResult(slot,readSkeleton,review){
     inference:clone(slot.inference||{app_revision:report.app_revision,analysis_version:report.analysis_version,model_version:null,model_status:'not_recorded_in_legacy_result'}),
     presentation:{width:slot.canvas.width,height:slot.canvas.height,start:slot.resultOnly?slot.extent.start:slot.config.analysis_range?.start??frames[0].source_seconds,end:slot.resultOnly?slot.extent.end:report.result_lifecycle?.status&&report.result_lifecycle.status!=='completed'?Math.min(slot.config.analysis_range?.end??slot.video.duration,frames.at(-1).source_seconds+1/(slot.config.analysis_hz ?? Math.min(30,slot.config.source_fps))):slot.config.analysis_range?.end??slot.video.duration,source_clock:'absolute_seconds',frame_policy:'past_sample_max_age_0.21_seconds_no_interpolation',contains_source_pixels:false},frames};
   if(slot.originalReview)payload.original_review=clone(slot.originalReview);
+  validateFrameClock(payload,slot.resultOnly===true);
   const result={schema:RESULT_SCHEMA,created_at:new Date().toISOString(),payload,sha256:await digest(JSON.stringify(payload))};
   if(new TextEncoder().encode(JSON.stringify(result)).length>RESULT_LIMIT)throw Error('复盘文件达到64MiB上限。');
   return result;
@@ -83,12 +109,7 @@ export async function unpackResult(text){
     }
   if(!p.review||typeof p.review.version!=='string'||['facts','focus','limitations','checks','tips','phase_rows'].some(key=>!Array.isArray(p.review[key])))throw Error('复盘结论结构不完整，原结果保持。');
   if(!v||v.contains_source_pixels!==false||!Number.isFinite(v.start)||!Number.isFinite(v.end)||v.start<0||v.end<=v.start||v.end>60||!Number.isInteger(v.width)||!Number.isInteger(v.height)||v.width<1||v.height<1||v.width>1280||v.height>720)throw Error('复盘时间或画幅无效。');
-  const samples=new Map(r.samples.map(s=>[s.frame_id,s]));let previous=-1;
-  for(const f of p.frames){const s=samples.get(f.frame_id);
-    if(!s||f.source_seconds!==s.source_seconds||!Number.isFinite(f.source_seconds)||f.source_seconds<previous+1e-8||f.source_seconds<v.start-1e-6||f.source_seconds>=v.end||f.jpeg!==null&&(typeof f.jpeg!=='string'||!/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(f.jpeg)||f.jpeg.length>4*1024*1024))throw Error('复盘骨架帧或源时间无效。');
-    previous=f.source_seconds;samples.delete(f.frame_id);
-  }
-  if(samples.size)throw Error('复盘帧编号重复。');
+  validateFrameClock(p,true);
   const a=r.squat_assessment;
   if(['squat-descriptive-assessment-v1','squat-evidence-assessment-v2','squat-evidence-assessment-v3','squat-evidence-assessment-v4','squat-evidence-assessment-v5','squat-evidence-assessment-v6','squat-evidence-assessment-v7','squat-evidence-assessment-v8'].includes(a?.version)){
     if(a.contains_source_pixels!==false||a.automatic_correctness_enabled!==false||a.numeric_prescriptions_enabled!==false||!Array.isArray(a.observations)||a.observations.length!==r.samples.length||!Array.isArray(a.low_windows)||!Array.isArray(a.items)||!a.definitions)throw Error('低位与双足分析结构无效。');
@@ -97,7 +118,9 @@ export async function unpackResult(text){
     if(original.size)throw Error('低位与双足分析帧不完整。');
     for(const w of a.low_windows){if(![w.start,w.end,w.anchor_seconds].every(Number.isFinite)||w.start>w.anchor_seconds||w.anchor_seconds>w.end||w.start<v.start-1e-6||w.end>=v.end||!Array.isArray(w.hold_candidates))throw Error('低位候选时间无效。');for(const h of w.hold_candidates)if(![h.start,h.end,h.observed_seconds].every(Number.isFinite)||h.start<w.start||h.end>w.end||h.end<h.start||Math.abs(h.end-h.start-h.observed_seconds)>1e-6)throw Error('停留候选时间无效。');}
     if(['squat-evidence-assessment-v2','squat-evidence-assessment-v3','squat-evidence-assessment-v4','squat-evidence-assessment-v5','squat-evidence-assessment-v6','squat-evidence-assessment-v7','squat-evidence-assessment-v8'].includes(a.version)){
-      if(!a.reconciliation||!a.goal_feedback||!Array.isArray(a.goal_feedback.suggestions)||a.goal_feedback.suggestions.length>3)throw Error('动作边界与目标建议结构无效。');
+      const tempoIds=new Set(a.low_windows.filter(w=>w.view==='side').map(w=>w.id));
+      if(!a.reconciliation||!a.goal_feedback||!Array.isArray(a.goal_feedback.suggestions)||
+         a.goal_feedback.suggestions.some(c=>!tempoIds.delete(c.window_id)))throw Error('动作边界与目标建议结构无效。');
       if(a.goal_feedback.suggestions.length&&(!a.coaching_goal||a.coaching_goal.id!=='controlled_descent_2s'||a.coaching_goal.target_seconds!==2||!['user','owner_confirmation_20261115'].includes(a.coaching_goal.selected_by)))throw Error('未选择练习目标，不能生成调整建议。');
       for(const s of a.goal_feedback.suggestions){const d=s.observed_descent_seconds;if(s.rule_id!=='SQ-TEMPO-001'||s.target_seconds!==2||s.posture_numeric_adjustment!==null||![s.start,s.end,d?.min,d?.max].every(Number.isFinite)||s.start<v.start-1e-6||s.end>=v.end||s.end<s.start||d.min<=0||d.max<d.min)throw Error('节奏建议与源时刻不一致。');}
     }
@@ -109,7 +132,7 @@ export async function unpackResult(text){
       const u=a.user_summary;if(!u||!['squat-user-review-v1','squat-user-review-v2','squat-user-review-v3','squat-user-review-v4','squat-user-review-v5'].includes(u.version)||typeof u.headline!=='string'||u.automatic_posture_rating!==false||!Array.isArray(u.actions)||u.actions.length>3||!Array.isArray(u.body)||!Array.isArray(u.unknown))throw Error('面向练习者的复盘说明结构无效。');
       if(a.version==='squat-evidence-assessment-v5'&&(u.version!=='squat-user-review-v2'||u.actions.length||u.body.length||a.corrections?.length!==0||a.foot_feedback.recommendations.length))throw Error('没有通过纠错证据门，不能附加调整建议。');
       const cues=[...(a.foot_feedback?.recommendations||[]),...(a.goal_feedback?.suggestions||[])];
-      for(const action of u.actions){const cue=cues.find(c=>c.rule_id===action.rule_id);if(!cue||action.text!==cue.text||action.time!==(cue.evidence_seconds??cue.start)||action.end!==(cue.evidence_end_seconds??cue.end))throw Error('练习建议与原依据不一致。');}
+      for(const action of u.actions){if(!cues.some(c=>c.rule_id===action.rule_id&&action.text===c.text&&action.time===(c.evidence_seconds??c.start)&&action.end===(c.evidence_end_seconds??c.end)))throw Error('练习建议与原依据不一致。');}
       for(const b of u.body)if(b.time!==null&&!r.samples.some(s=>s.view==='side'&&s.source_seconds===b.time))throw Error('身体提示与侧面源时间不一致。');
     }
   }

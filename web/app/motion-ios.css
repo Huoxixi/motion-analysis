@@ -12,7 +12,7 @@
   --ios-on-blue: #fff;
   --ios-selected: #e5efff;
   --ios-red: #a52836;
-  --ios-gutter: clamp(16px, 3.5vw, 36px);
+  --ios-gutter: 24px;
   --ios-radius: 18px;
   --ios-control: 44px;
   --ios-title: clamp(1.875rem, 3.7vw, 2.375rem);
@@ -69,20 +69,15 @@
 }
 [data-motion-account] body { font-family: var(--ios-font); }
 [data-motion-account]:not([data-interface]) body { background: var(--ios-canvas); }
-[data-motion-account] .top {
-  min-height: 66px; padding-inline: max(var(--ios-gutter), calc((100% - var(--ios-content)) / 2));
-  background: var(--glass); border-color: var(--ios-line);
-}
-[data-motion-account] .top .brand { font-size: 1.0625rem; letter-spacing: -.02em; gap: 8px; }
-[data-motion-account] .top .brand img { width: 29px; height: 29px; border-radius: 8px; }
-[data-motion-account] .top nav { background: var(--ios-fill); box-shadow: none; border: 0; border-radius: 14px; }
-[data-motion-account] .top nav a { border-radius: 11px; padding-inline: 15px; }
+[data-motion-account] .top .brand img { width: 32px; height: 32px; border-radius: 8px; }
+[data-motion-demo] #preferences .account-group p {color:var(--ios-muted); font-size:.91rem; line-height:1.55; margin:4px 0 8px}
+
 [data-motion-account] .top #settings { background: transparent; border: 0; }
-[data-motion-account] #preferences { border-radius: var(--ios-sheet); padding: 20px var(--ios-gutter); }
+[data-motion-account] #preferences { border-radius: var(--ios-sheet); padding: 24px var(--ios-gutter); }
 [data-motion-account] #preferences h2 { font-size: var(--ios-heading); letter-spacing: -.025em; }
 [data-motion-account] #preferences button { box-shadow: none; }
 [data-motion-account] #preferences a { text-decoration: none; }
-[data-motion-account] .account-group { margin-top: 22px; padding-inline: 14px; border-radius: var(--ios-radius); background: var(--ios-fill); }
+[data-motion-account] .account-group { margin-top: 24px; padding-inline: 16px; border-radius: var(--ios-radius); background: var(--ios-fill); }
 [data-motion-account] .account-group > * { min-height: var(--ios-control); }
 [data-motion-account] .account-group > * + * { border-top: 1px solid var(--ios-line); }
 [data-motion-account] .account-group strong { color: var(--ios-muted); font-weight: 500; }
@@ -95,7 +90,7 @@
 [data-motion-account] .motion-hero-art { display: none; }
 [data-motion-account] .motion-hero-copy { width: 100%; max-width: none; }
 [data-motion-account] body.studio-editor .motion-hero-copy h2 { color: var(--ios-ink); font-size: var(--ios-title); letter-spacing: -.03em; }
-[data-motion-account] body.studio-editor .motion-hero-copy p { color: var(--ios-muted); font-size: var(--ios-body); margin: 9px 0 18px; max-width: 36em; }
+[data-motion-account] body.studio-editor .motion-hero-copy p { color: var(--ios-muted); font-size: var(--ios-body); margin: 8px 0 16px; max-width: 36em; }
 [data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .motion-hero-actions #guide-choose {
   border-radius: 12px; background: var(--ios-blue); color: var(--ios-on-blue);
 }
@@ -107,8 +102,8 @@
 [data-motion-account] :is(.motion-group-report,.motion-overview,.motion-review-desk,.session-overview,.analysis-detail) {
   border-radius: var(--ios-radius); box-shadow: none;
 }
-[data-motion-account] :is(#review-title,.embedded main > header h1) { font-size: var(--ios-title); letter-spacing: -.03em; }
-[data-motion-account] body.embedded main { padding-inline: var(--ios-gutter); }
+[data-motion-account] #review-title { font-size: var(--ios-title); letter-spacing: -.03em; }
+
 [data-motion-account] body.embedded .group { border-radius: var(--ios-radius); }
 [data-motion-account]:not([data-interface]) body.embedded :is(button.primary:not(:disabled), .open-link) {
   background: var(--ios-blue); color: var(--ios-on-blue); border-radius: 12px;
@@ -128,13 +123,8 @@
 }
 @media (max-width: 680px) {
   [data-motion-account] .top { min-height: calc(52px + env(safe-area-inset-top)); }
-  [data-motion-account] .top nav {
-    width: min(400px, calc(100% - 24px)); border: 1px solid var(--ios-line); padding: 4px;
-    border-radius: 20px; background: var(--glass); box-shadow: 0 4px 16px #17152a13;
-  }
-  [data-motion-account] .top nav a { padding: 4px 5px; border-radius: 15px; font-size: .75rem; }
-  [data-motion-account] .top nav a[aria-current=page] { box-shadow: none; background: var(--ios-selected); }
-  [data-motion-account] #preferences { border-radius: var(--ios-sheet) var(--ios-sheet) 0 0; padding-bottom: max(22px,env(safe-area-inset-bottom)); }
+  [data-motion-account] { --ios-gutter: 16px; }
+  [data-motion-account] #preferences { border-radius: var(--ios-sheet) var(--ios-sheet) 0 0; padding-bottom: max(24px,env(safe-area-inset-bottom)); }
   [data-motion-account][data-interface=motion] body.studio-editor[data-studio-mode=motion] .motion-import-layout { grid-template-columns: minmax(0,1fr); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

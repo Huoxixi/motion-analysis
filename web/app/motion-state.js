@@ -42,7 +42,8 @@ export function reportSampling(report) {
     const sampling=report.result_lifecycle?.sampling;
     if(sampling?.method==='source_presentation_times_v1')return {hz:config.analysis_hz,mode:config.analysis_mode,sourceClock:true};
     return sampling?.method==='squat_observed_low_v1'
-      ? {hz:config.analysis_hz,mode:config.analysis_mode,detailHz:sampling.detail_hz}
+      ? {hz:config.analysis_hz,mode:config.analysis_mode,detailHz:sampling.detail_hz,
+         ...(sampling.boundary_frames>0?{boundaryFrames:sampling.boundary_frames}:{})}
       : {hz:config.analysis_hz,mode:config.analysis_mode};
   }
   // Old archives can contain only selected frames. Check the recorded times before labeling their cadence.
@@ -56,7 +57,7 @@ export function reportSampling(report) {
 }
 export function samplingLabel(info) {
   if(info?.sourceClock)return '精细 · 按原片画面时刻采样';
-  if(Number.isFinite(info?.detailHz))return '快速 · 基础 '+Number(info.hz.toFixed(2))+' 次/秒 · 低位加密至 '+Number(info.detailHz.toFixed(2))+' 次/秒';
+  if(Number.isFinite(info?.detailHz))return '快速 · 基础 '+Number(info.hz.toFixed(2))+' 次/秒 · '+(info.boundaryFrames?'低位和回站':'低位')+'加密至 '+Number(info.detailHz.toFixed(2))+' 次/秒';
   return info ? ({quick:'快速',full:'精细',legacy:'历史采样'}[info.mode])+' · '+Number(info.hz.toFixed(2))+' 次/秒' : '';
 }
 export function supportsQuickAnalysis(task) {
@@ -97,13 +98,17 @@ export function sampleTimes(duration, hz, interval=null) {
   if (!Number.isFinite(duration)||duration<.1||duration>60||!Number.isFinite(hz)||hz<1||hz>30) throw Error('视频需在 0.1—60 秒内，采样频率在 1—30 帧/秒内。');
   const start=interval?.start??0,end=interval?.end??duration;
   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>duration||end-start<.1)throw Error('分析片段需在当前视频内，且至少0.1秒。');
-  return Array.from({length:Math.ceil((end-start)*hz-1e-7)},(_,i)=>start+i/hz).filter(t=>t<end);
+  // Reports store microseconds. A fractional-rate grid may fall a fraction of
+  // a microsecond before EOF and round onto the exclusive end of the clip.
+  return Array.from({length:Math.ceil((end-start)*hz-1e-7)},(_,i)=>start+i/hz)
+    .filter(t=>t<end&&Math.round(t*1e6)/1e6<end);
 }
 export function motionSampleTimes(duration, hz, interval, selection) {
   const times=sampleTimes(duration,hz,interval);
   if(!selection)return times;
   const t=selection.seconds;
-  if(!Number.isFinite(t)||t<(interval?.start??0)||t>=(interval?.end??duration))throw Error('框选帧须在分析片段内，请调整片段或重新框选。');
+  const end=interval?.end??duration;
+  if(!Number.isFinite(t)||t<(interval?.start??0)||t>=end||Math.round(t*1e6)/1e6>=end)throw Error('框选帧须在分析片段内，请调整片段或重新框选。');
   const nearest=times.reduce((index,value,i)=>Math.abs(value-t)<Math.abs(times[index]-t)?i:index,0);
   if(Math.abs(times[nearest]-t)<.0002||times.length===1800)times[nearest]=t;
   else{
@@ -115,13 +120,15 @@ export function motionSampleTimes(duration, hz, interval, selection) {
 
 // Expand only the capture schedule. Every added timestamp goes back to the source
 // decoder and the pose model through the ordinary /frame path.
-export function squatCapturePlan(times,config,duration,selection){
+export function squatCapturePlan(times,config,duration,selection,standingReference=0){
   const detailHz=Math.min(30,config.source_fps),baseHz=config.analysis_hz;
   if(config.task!=='bodyweight_squat'||config.analysis_mode!=='quick'||!(detailHz>baseHz))return null;
   const detail=motionSampleTimes(duration,detailHz,config.analysis_range,selection);
   const anchor=selection?.seconds;
   const baseCount=times.length;
   let cursor=0,standingHeight=0,lastTrack=null,lastTime=null;
+  let boundaryFrames=0;
+  const knees=new Map();
 
   function includeThrough(fromIndex,until){
     const from=times[fromIndex]??-Infinity;
@@ -144,13 +151,41 @@ export function squatCapturePlan(times,config,duration,selection){
   return {
     observe(index,row){
       const t=times[index],native=row.squat_observation;
-      if(row.track_id!==lastTrack||lastTime===null||t-lastTime>.21)standingHeight=0;
+      if(row.track_id!==lastTrack||lastTime===null||t-lastTime>.21){
+        standingHeight=0;knees.clear();
+      }
+      if(index===0&&row.track_id!=null&&!native?.reason&&row.view==='front'&&
+         Number.isFinite(standingReference)&&standingReference>0&&standingReference<1){
+        standingHeight=standingReference;
+      }
       lastTrack=row.track_id;lastTime=t;
-      if(native?.reason||row.track_id==null)return 0;
+      if(native?.reason||row.track_id==null){knees.clear();return 0;}
       const bend=[],heights=[];
+      let nearReturn=false;
       for(const [side,hip,ankle] of [['left',11,15],['right',12,16]]){
         const chain=row.side_measurements?.[side];
-        if(!chain?.reason&&Number.isFinite(chain?.metrics?.knee_flexion_deg))bend.push(chain.metrics.knee_flexion_deg);
+        const angle=chain?.metrics?.knee_flexion_deg;
+        if(!chain?.reason&&Number.isFinite(angle))bend.push(angle);
+        // A coarse sample just above the 20-degree return threshold can miss
+        // a brief extension. Probe at most once per leg until it bends again.
+        // This requests frames only. The original measured-side rules decide.
+        if(row.view!=='side'||row.reason||chain?.reason||!Number.isFinite(angle)){
+          knees.delete(side);
+        }else{
+          const previous=knees.get(side);
+          let seen=previous?.seen??false;
+          if(angle>=40)seen=false;
+          if(angle<=20)seen=true;
+          // At the very start an opening stance can already be in this band.
+          // Otherwise require a continuous approach. The speed cap only
+          // bounds the decoding budget, it never grades the movement.
+          const approaching=previous&&previous.angle<40&&angle<=previous.angle&&
+            previous.angle-angle<=100*(t-previous.time);
+          if(!seen&&angle>20&&angle<=25&&(index===0||approaching)){
+            nearReturn=true;seen=true;
+          }
+          knees.set(side,{angle,seen,time:t});
+        }
         if(native?.joint_eligibility?.[hip]&&native.joint_eligibility[ankle]){
           const height=native.kpts_xy?.[ankle]?.[1]-native.kpts_xy?.[hip]?.[1];
           if(height>0)heights.push(height);
@@ -158,13 +193,19 @@ export function squatCapturePlan(times,config,duration,selection){
       }
       const height=heights.length?heights.reduce((a,b)=>a+b,0)/heights.length:null;
       if(height!==null)standingHeight=Math.max(standingHeight,height);
+      if(nearReturn){
+        const added=includeThrough(index,t+2/baseHz);
+        boundaryFrames+=added;
+        return added;
+      }
       // Either visible knee can call for more images. Frontal knee flexion is
       // foreshortened, so also watch the image-space hip-to-ankle height.
       if(!bend.some(value=>value>=85)&&!(height!==null&&height<=.70*standingHeight))return 0;
       return includeThrough(index,t+1/baseHz);
     },
     receipt(){return {method:'squat_observed_low_v1',base_hz:baseHz,detail_hz:detailHz,
-      base_frames:baseCount,additional_planned_frames:times.length-baseCount};}
+      base_frames:baseCount,additional_planned_frames:times.length-baseCount,
+      ...(boundaryFrames?{boundary_frames:boundaryFrames,boundary_method:'observed_extension_v1'}:{})};}
   };
 }
 

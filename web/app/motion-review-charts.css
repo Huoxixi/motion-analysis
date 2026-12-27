@@ -1,3 +1,19 @@
+/* Same-origin 3D room, attached only while the user is viewing it. */
+html body dialog#squat-room-dialog[open]{position:fixed;inset:0;margin:0 auto;max-width:100vw;width:100vw;height:100dvh;max-height:100dvh;padding:0;border:0;border-radius:0;background:#e8eef8;overflow:hidden;display:block}
+#squat-room-dialog iframe{display:block;border:0;width:100%;height:100%;max-height:none;margin:0}
+#squat-room-dialog .room-escape{position:absolute;right:16px;top:15px;z-index:3}
+#squat-room-dialog .room-escape[hidden]{display:none}
+#squat-room-dialog>:not(iframe):not(.room-escape),#squat-room-dialog::before{display:none!important}
+.rep-navigation:has(#room-from-review:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px;margin-top:10px}
+.rep-navigation:has(#room-from-review:not([hidden])) #rep-navigation-title{margin:0}
+.rep-navigation:has(#room-from-review:not([hidden])) #rep-list{grid-column:1/-1;margin-top:2px}
+.rep-navigation #room-from-review:not([hidden]){grid-column:2;grid-row:1;min-height:40px;color:var(--tint);background:var(--tint-fill);border:0;border-radius:20px;font-size:14px;padding:6px 13px;margin:0}
+#room-from-review:not([hidden]){color:var(--blue,#0967ed);font-weight:650;background:var(--surface,#fff);border:1px solid var(--edge,#ced6df);border-radius:16px;min-height:42px;padding:8px 14px;margin:9px 0 2px;cursor:pointer}
+#room-from-review::before{content:"3D";display:inline-block;font:700 12px system-ui;color:white;background:#0969ed;padding:3px 6px;border-radius:7px;margin-right:7px}
+@media(max-width:480px) {
+  .rep-navigation:has(#room-from-review:not([hidden])) {margin-top:5px}
+  .rep-navigation:has(#room-from-review:not([hidden])) #rep-list {margin-bottom:4px}
+}
 .review-charts {
   border: 1px solid var(--edge);
   border-radius: 24px;
@@ -47,6 +63,7 @@
 .rc-measurement .rc-context {font-size:.95rem}
 .rc-extra {margin:4px 0 0;border-top:1px solid var(--separator)}
 .rc-extra summary {min-height:44px;align-content:center;color:var(--tint);font-size:.97rem;cursor:pointer}
+.rc-choice {display:inline-flex;align-items:center;gap:.4rem;min-height:44px;padding-inline-end:1rem}
 .rc-extra .rc-card {--curve:light-dark(#a94b00,#ffaf66)}
 .rc-timing h3 {padding:6px 4px 12px}
 .rc-timing-head,.review-charts button.rc-timing-row {display:grid;grid-template-columns:36px 1fr 1fr;gap:clamp(6px,1.6vw,14px);align-items:center;text-align:start}

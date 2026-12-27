@@ -5,6 +5,7 @@ import math
 from .motion import validate_config
 from .squat_assessment import assess_squat, OBSERVATION_VERSION
 from .squat_practice_evaluation import evaluate_practice
+from .squat_ground import line_angle
 
 MAX_REVIEW_BYTES = 16*1024*1024
 
@@ -100,6 +101,9 @@ def review_saved_report(body, revision):
                 raise ValueError('invalid_saved_numeric_evidence')
     native = {}
     old = original.get('squat_assessment', {})
+    preference = body.get('reference_leg', old.get('reference_leg_preference', config.get('side','auto')))
+    if preference not in ('auto','left','right'):
+        raise ValueError('invalid_saved_motion_review')
     saved_observations = old.get('observations', [])
     if not isinstance(saved_observations, list) or len(saved_observations) > 1800:
         raise ValueError('invalid_saved_numeric_evidence')
@@ -149,6 +153,8 @@ def review_saved_report(body, revision):
         n=native.get(anchor['frame_id'])
         if not n or math.dist(*[[p[0]*n['width'],p[1]*n['height']] for p in calibration['line']])<16:
             raise ValueError('ground_calibration_line_too_short')
+        if abs(line_angle(calibration['line'],n['width'],n['height'])) > 30:
+            raise ValueError('invalid_ground_calibration')
         by_frame[calibration['frame_id']] = calibration
     result = assess_squat(original, native_observations=native, coaching_goal=body['goal'])
     depth_goal = body.get('depth_goal', old.get('depth_goal'))
@@ -156,8 +162,9 @@ def review_saved_report(body, revision):
         raise ValueError('invalid_squat_practice_goal')
     result['depth_goal'] = depth_goal
     result['ground_calibrations'] = list(by_frame.values())
-    if 'reference_leg' in body or by_frame or depth_goal is not None:
-        result['practice_evaluation'] = evaluate_practice(original, result, body.get('reference_leg'),ground_by_frame=by_frame)
+    result['reference_leg_preference'] = preference
+    if preference != config.get('side') or by_frame or depth_goal is not None:
+        result['practice_evaluation'] = evaluate_practice(original, result, preference,ground_by_frame=by_frame)
     result['derived_app_revision'] = revision
     result['derived_from'] = {'assessment_version': old.get('version'),
         'app_revision': original.get('app_revision'), 'analysis_version': original.get('analysis_version'),

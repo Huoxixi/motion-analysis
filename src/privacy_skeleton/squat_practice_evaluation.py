@@ -7,7 +7,7 @@ each leg independently on both phases, with side-view depth kept separate.
 """
 import math
 import statistics
-from .squat_ground import joint_geometry,joint_feedback,REFERENCE as GROUND_REFERENCE
+from .squat_ground import check_ground_sequence,joint_geometry,joint_feedback,REFERENCE as GROUND_REFERENCE
 from .squat_coaching_feedback import coaching_cases
 from .squat_foot_feedback import observed_heading
 
@@ -35,15 +35,49 @@ def select_leg(rows, anchor, observations, configured):
         anchor_valid = all(p is not None for p in anchor_points)
         fallback = not native(anchor, observations) and metric(anchor, side, 'knee_flexion_deg') is not None
         scores[side] = {'coverage': coverage, 'projected_chain_size': size,
-                        'anchor_available': anchor_valid or fallback}
+                        'anchor_available': anchor_valid or fallback,
+                        'angle_available': metric(anchor,side,'knee_flexion_deg') is not None}
     if configured in SIDES:
         selected = configured if scores[configured]['anchor_available'] else None
         method = 'user_selected_side'
     else:
         candidates = [s for s in SIDES if scores[s]['anchor_available']]
-        selected = max(candidates,key=lambda s:(scores[s]['coverage'],scores[s]['projected_chain_size'],s==anchor.get('body_side'))) if candidates else None
+        selected = max(candidates,key=lambda s:(anchor['view']=='side' and scores[s]['angle_available'],
+                                                 scores[s]['coverage'],scores[s]['projected_chain_size'],
+                                                 s==anchor.get('body_side'))) if candidates else None
         method = 'qualified_coverage_then_projected_chain_size'
     return selected, {'method':method,'scores':scores,'fixed_within_window':True,'visibility_certified':False}
+
+
+def _align_side_windows(prepared):
+    """Share a leg only inside a continuous block and without losing readable reps."""
+    groups = {}
+    for window, anchor, rows, side, selection in prepared:
+        start, end = window.get('observation_block_start'), window.get('observation_block_end')
+        if (window['view'] != 'side' or not finite(start) or not finite(end)
+                or selection['method'] == 'user_selected_side' or side is None):
+            continue
+        groups.setdefault((window['track_id'],start,end), []).append((window,side,selection))
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        def supports(window, side, choice, proposed):
+            score = choice['scores'][proposed]
+            chains = window.get('knee_chains', {})
+            return (score['anchor_available'] and score['angle_available']
+                    and score['coverage'] >= choice['scores'][side]['coverage']
+                    and (not chains.get(side,{}).get('complete_cycle_candidate')
+                         or chains.get(proposed,{}).get('complete_cycle_candidate')))
+        available = [s for s in SIDES if all(supports(*entry, s) for entry in group)]
+        if available:
+            shared = max(available, key=lambda s: (
+                statistics.median(c['scores'][s]['projected_chain_size'] for _,_,c in group),
+                sum(side==s for _,side,_ in group)))
+            for _, _, selection in group:
+                selection.update(method='continuous_block_common_leg', common_leg=shared)
+        elif len({side for _,side,_ in group}) > 1:
+            for _, _, selection in group:
+                selection['mixed_legs'] = True
 
 
 def dimension(key, label, value, text, time, cue=None, unit='', references=None):
@@ -91,19 +125,44 @@ def frontal_path(samples, window, observations, side):
             'outward': min(series, key=lambda p: p['value']), 'at_anchor': series[-1]['value']}
 
 
+def _ground_neighbours(samples, index, observations, window):
+    anchor = samples[index]
+    for direction in (-1,1):
+        previous = anchor['source_seconds']
+        for i in range(index+direction, len(samples) if direction>0 else -1, direction):
+            row = samples[i]
+            t = row['source_seconds']
+            dt = t-anchor['source_seconds']
+            if (abs(dt)>.32 or not window['start']<=t<=window['end']
+                    or not 0 < direction*(t-previous) <= .2 or row.get('reason')
+                    or row.get('track_id')!=anchor['track_id'] or row.get('view')!='side'):
+                break
+            n = native(row,observations)
+            if n.get('track_id')!=anchor['track_id'] or n.get('reason'):
+                break
+            yield dt,n
+            previous=t
+
+
 def evaluate_practice(report, assessment, reference_leg=None, ground_calibration=None, *, ground_by_frame=None):
     samples = report.get('samples', [])
     lookup = {s['frame_id']:s for s in samples}
+    indices = {s['frame_id']:i for i,s in enumerate(samples)}
     observations = {o['frame_id']:o for o in assessment.get('observations', [])}
     results=[]
+    configured=report.get('config',{}).get('side') if reference_leg is None else reference_leg
+    prepared=[]
     for w in assessment.get('low_windows', []):
         anchor=lookup.get(w['anchor_frame_id'])
         if not anchor or anchor.get('reason') or anchor['source_seconds']!=w['anchor_seconds'] or anchor.get('view')!=w['view'] or anchor.get('track_id')!=w['track_id']:
             continue
         rows=[s for s in samples if w['start']<=s['source_seconds']<=w['end'] and not s.get('reason')
               and s.get('view')==w['view'] and s.get('track_id')==w['track_id']]
-        configured=report.get('config',{}).get('side') if reference_leg is None else reference_leg
         side,selection=select_leg(rows,anchor,observations,configured)
+        prepared.append((w,anchor,rows,side,selection))
+    _align_side_windows(prepared)
+    for w,anchor,rows,side,selection in prepared:
+        side = selection.get('common_leg',side)
         calibration=(ground_by_frame or {}).get(anchor['frame_id'],ground_calibration)
         verified_ground=None
         if w['view']=='side' and calibration and calibration['frame_id']==anchor['frame_id']:
@@ -136,7 +195,8 @@ def evaluate_practice(report, assessment, reference_leg=None, ground_calibration
                        'measurement':'original_2d_knee_flexion','frame_id':anchor['frame_id'],'time':time}
                 angle['internal_value']=180-value
                 n=native(anchor,observations)
-                ground=verified_ground or (n.get('ground') or {}).get('by_side',{}).get(side,{'status':'unavailable'})
+                ground=verified_ground or check_ground_sequence(
+                    n, _ground_neighbours(samples, indices[anchor['frame_id']], observations, w), side)
                 if ground.get('status') in ('candidate','confirmed'):
                     pts=[point(n,i) for i in SIDES[side]]
                     if all(p is not None for p in pts):

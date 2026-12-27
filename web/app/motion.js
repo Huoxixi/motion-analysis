@@ -5,7 +5,7 @@ import {assessmentModel,assessmentAt,assessmentMarkdown,assessmentComparison,isS
 import {buildLowReview,sameReviewChannel,currentReviewDelivery} from './motion-analysis-state.js';
 import {createMotionWorkbench} from './motion-workbench.js';
 import {createStudioSource} from './studio-source.js';
-import {precisionSourcePlan,readSourceRate,registeredSourceRate} from './motion-source-rate.js';
+import {constantFrameSeek,precisionSourcePlan,readSourceRate,registeredSourceRate} from './motion-source-rate.js';
 import {createQuickReview,referenceFromAnalysis} from './motion-quick-review.js';
 import {squatCapturePlan} from './motion-state.js';
 import {selectedFrameBox} from './motion-state.js';
@@ -300,6 +300,9 @@ async function moveTo(time,observedFrame=false){
   pause();const target=Math.max(beginning(),stepTime(time,0,duration()));
   await Promise.all(($('sync').checked?loaded():[active()]).map(async s=>{
     let at=target;
+    if(observedFrame&&!s.resultOnly&&s.report?.config?.source_rate_basis==='constant'){
+      at=constantFrameSeek(s.report.config,s.video.duration,target);
+    }
     if(observedFrame&&!s.resultOnly&&s.sourceFrameClock&&s.report?.result_lifecycle?.sampling?.method==='source_presentation_times_v1'){
       const row=s.frames[sampleIndex(s.frames,target)],config=s.report.config;
       if(row&&Math.abs(row.source_seconds-target)<=.000001){
@@ -331,6 +334,98 @@ async function play({clipEnd=null}={}){if(state.playing){pause();return;}if(clip
   const list=$('sync').checked?loaded():[active()];if($('sync').checked)await moveTo(timeOf(active()));
   state.playing=true;state.reviewEnd=clipEnd;state.playTick=performance.now();$('play').textContent='Ⅱ';$('play').setAttribute('aria-label','暂停');try{await Promise.all(list.map(s=>{s.video.playbackRate=Number($('speed').value);return s.resultOnly?Promise.resolve():s.video.play();}));}catch{pause();message('当前视频暂时不能播放，请重新选择视频。');}}
 function tick(){const now=performance.now();if(state.playing){const elapsed=(now-state.playTick)/1000*Number($('speed').value);for(const s of ($('sync').checked?loaded():[active()]))if(s.resultOnly)s.position=Math.min(endOf(s),s.position+elapsed);state.playTick=now;}if(!state.busy){for(const s of loaded())paint(s);const t=timeOf(active())||0;quickReview?.onTime(t);if(state.playing&&state.reviewEnd!==null&&t>=state.reviewEnd){const end=state.reviewEnd;pause();moveTo(end);}$('timeline').value=String(t);$('time').textContent=clock(t);if(state.playing&&t>=duration()-.02)pause();if(state.playing&&$('sync').checked&&slots.compare.file){const other=state.active==='primary'?slots.compare:slots.primary;if(Math.abs(timeOf(other)-t)>.15&&!other.video.seeking){if(other.resultOnly)other.position=t;else other.video.currentTime=t;}}}requestAnimationFrame(tick);}
+// For a side view starting at zero the probe is the first real frame of
+// the untrimmed run. Keep that exact blob, session and result together.
+// Other probes never enter the final report or change its track state.
+async function inspectStanding(config,seconds,blob,signal,standingTemplate,plan){
+  const motion={...config,subject_selection:{...config.subject_selection,seconds}};
+  if(Math.min(30,motion.source_fps)>motion.analysis_hz)motion.sampling_strategy='squat_observed_low_v1';
+  let continuation=false;
+  const {session_id}=await api('/api/app/session',{action:'start',motion},signal);
+  try{
+    const headers={'Content-Type':'image/jpeg','X-App-Session':session_id,'X-Frame-Id':'0',
+      'X-Captured-At':String(performance.now()),'X-Source-Seconds':String(seconds)};
+    for(const path of ['/api/app/motion/subject-scan','/api/app/frame']){
+      const response=await fetch(path,{method:'POST',headers,body:blob,signal});
+      if(!response.ok)return null;
+      const result=await response.json();
+      if(path.endsWith('/frame')){
+        if(seconds===0&&result.motion_sample?.view==='side'&&!signal.aborted){
+          plan.firstSide={session_id,blob,result};
+          continuation=true;
+          return null;
+        }
+        return standingTemplate(result.motion_sample,motion.subject_selection.box);
+      }
+      if(!result.anchor_locked)return null;
+    }
+  }finally{if(!continuation)await api('/api/app/session',{action:'stop',session_id});}
+}
+
+async function trimStanding(plan,signal){
+  const {s,config,times}=plan,selection=config.subject_selection,duration=s.video.duration;
+  if(!plan.trim||config.analysis_range||config.analysis_mode!=='quick'||selection?.seconds!==0||
+     !['front','auto'].includes(config.view)||config.segments?.length||duration<6||config.analysis_hz<7||
+     document.documentElement.hasAttribute('data-motion-account'))return;
+  const {standingTemplate,scanEdge}=await import('./squat-trim.js');
+  const video=document.createElement('video');
+  video.muted=true;video.playsInline=true;video.preload='auto';
+  const capture=document.createElement('canvas'),tiny=document.createElement('canvas');
+  capture.width=s.canvas.width;capture.height=s.canvas.height;
+  const scale=256/Math.max(capture.width,capture.height);
+  const width=tiny.width=Math.round(capture.width*scale),height=tiny.height=Math.round(capture.height*scale);
+  const ctx=tiny.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingQuality='high';
+  const read=async t=>{
+    const at=config.source_rate_basis==='constant'?constantFrameSeek(config,duration,t):t;
+    if(video.readyState<2||Math.abs(video.currentTime-at)>.0001)await seek({video},at,signal);
+    ctx.drawImage(video,0,0,width,height);
+    const pixels=ctx.getImageData(0,0,width,height).data,gray=new Uint8Array(width*height);
+    for(let i=0;i<gray.length;i++)gray[i]=(pixels[i*4]*77+pixels[i*4+1]*150+pixels[i*4+2]*29)>>8;
+    return gray;
+  };
+  try{
+    prepareAnalysisDecoder(video,s);
+    if(video.readyState<2)await waitEvent(video,'loadeddata',()=>{},signal);
+    const edges=[];
+    let reference=null;
+    async function probe(time){
+      signal.throwIfAborted();
+      await read(time);
+      capture.getContext('2d').drawImage(video,0,0,capture.width,capture.height);
+      const blob=await new Promise(resolve=>capture.toBlob(resolve,'image/jpeg',.9));
+      if(!blob)return;
+      return inspectStanding({...config,task:'bodyweight_squat',duration_seconds:duration},time,blob,signal,standingTemplate,plan);
+    }
+    for(const reverse of [false,true]){
+      const template=await probe(times.at(reverse?-1:0));
+      if(plan.firstSide)return;
+      if(!reverse)reference=template;
+      edges.push(template?await scanEdge(times,reverse,read,template,width,height,signal):0);
+    }
+    const [lead,tail]=edges;
+    if((!lead&&!tail)||times.length-lead-tail<config.analysis_hz*3)return;
+    const start=times[lead],end=tail?times[times.length-tail]:duration;
+    // Recover a standing reference for the low-position sampling trigger.
+    // Check real images throughout long waits, on the original base grid.
+    // A missing or inconsistent checkpoint invalidates the proposed trim.
+    if(lead){
+      let peak=reference.legHeight;
+      const stride=Math.max(1,Math.round(config.analysis_hz/2));
+      for(let i=stride;i+stride<=lead;i+=stride){
+        const next=await probe(times[i]);
+        if(!next||Math.abs(next.legHeight/reference.legHeight-1)>.05)return;
+        peak=Math.max(peak,next.legHeight);
+      }
+      plan.standingReference=peak;
+    }
+    plan.times=times.slice(lead,times.length-tail);
+    plan.trimmed={start,end,original_anchor:selection.seconds,skipped_base_frames:lead+tail,
+      standing_height_for_sampling:plan.standingReference??null};
+    plan.config=s.config={...config,analysis_range:{start,end},subject_selection:{...selection,seconds:start}};
+  }finally{video.removeAttribute('src');video.load();}
+}
+
 async function analyze(){
   const requestBegan=performance.now();
   const task=selectedTask();
@@ -344,41 +439,66 @@ async function analyze(){
   const previous=target.report?{slot:{...target},sourceTime:timeOf(target)}:null;
   for(const plan of plans){clearSlot(plan.s);plan.s.config=plan.config;}
   state.stopRequested=false;state.busy=true;state.request=new AbortController();$('progress').hidden=false;
+  update();
   for(const plan of plans){
-    plan.refinement=squatCapturePlan(plan.times,{...plan.config,task},plan.s.video.duration,plan.s.subjectSelection);
-    const selection=plan.sourcePlan?.selection??plan.s.subjectSelection;
+    if(task==='bodyweight_squat'&&plan.trim){
+      message('正在检查首尾站姿和动作范围…');
+      const cancelTrim=()=>state.request.abort();
+      $('stop').addEventListener('click',cancelTrim);
+      try{await trimStanding(plan,state.request.signal);}
+      catch{/* If the preview cannot establish a safe range, use the entire source. */}
+      finally{$('stop').removeEventListener('click',cancelTrim);}
+    }
+    const selection=plan.sourcePlan?.selection??plan.config.subject_selection;
+    plan.refinement=squatCapturePlan(plan.times,{...plan.config,task},plan.s.video.duration,selection,plan.standingReference);
     plan.scanCount=selection?plan.times.indexOf(selection.seconds)+1:0;
   }
   const total=plans.reduce((n,plan)=>n+plan.times.length+plan.scanCount,0);$('progress').max=total;$('progress').value=0;
+  state.analysisStart=requestBegan;
   let current=null,retryTime=null;
-  try{for(const {s,times,scanCount,refinement,sourcePlan} of plans){
+  try{for(const {s,times,scanCount,refinement,sourcePlan,trimmed,firstSide} of plans){
+    if(state.stopRequested){
+      if(firstSide)await api('/api/app/session',{action:'stop',session_id:firstSide.session_id});
+      throw new DOMException('Stopped','AbortError');
+    }
     current=s;state.active=s.id;update();const capture=document.createElement('canvas');capture.width=s.canvas.width;capture.height=s.canvas.height;
     const config={...s.config,task,duration_seconds:s.video.duration};
     if(refinement)config.sampling_strategy='squat_observed_low_v1';
-    const started=await api('/api/app/session',{action:'start',motion:config},state.request.signal);state.session=started.session_id;
+    const started=firstSide??await api('/api/app/session',{action:'start',motion:config},state.request.signal);state.session=started.session_id;
     const scanned=new Map(), scanCacheLimit=4*1024*1024;
     const decoder=document.createElement('video');decoder.muted=true;decoder.playsInline=true;decoder.preload='auto';
     const readerAbort=new AbortController(),stopReader=()=>readerAbort.abort();
     $('stop').addEventListener('click',stopReader);state.request.signal.addEventListener('abort',stopReader);
+    let prepareTwin=null;
+    if(task==='bodyweight_squat'&&document.documentElement?.hasAttribute('data-motion-account')===false){
+      import('./squat-twin.js').then(({prefetchTwin})=>{
+        prepareTwin=prefetchTwin(readerAbort.signal);
+      }).catch(()=>{}); // Reconstruction can always start from the final report.
+    }
     let scanBytes=0,reader=s.video,preview=null,previewError=null,lastRead=Promise.resolve();
+    const decodeAt=t=>sourcePlan?sourcePlan.decodeSeconds(t):
+      config.source_rate_basis==='constant'?constantFrameSeek(config,s.video.duration,t):t;
     const showObservation=async time=>{
-      await seek(s,sourcePlan?sourcePlan.decodeSeconds(time):time);
+      const at=decodeAt(time);
+      await seek(s,at);
+      s.presentationSeek=at===time?null:{source:time,decoded:s.video.currentTime};
       await paint(s,true);
     };
     const readInput=async (i,timeRequested,scan)=>{
+      if(firstSide&&i===0&&timeRequested===0)return {time:0,blob:firstSide.blob};
       const cached=scanned.get(i);
       if(cached){scanned.delete(i);scanBytes-=cached.blob.size;return cached;}
       // A detached video can report loadeddata before its initial frame has
       // reached the drawing surface. Use the displayed decoder for the first
       // input and the independently seeked decoder for subsequent inputs.
-      const captureTime=sourcePlan?sourcePlan.decodeSeconds(timeRequested):timeRequested;
+      const captureTime=decodeAt(timeRequested);
       if(i>0&&reader===s.video&&!decoder.error&&decoder.readyState>=2&&decoder.videoWidth&&
           Math.abs(decoder.currentTime-captureTime)>=.0001)reader=decoder;
       const video=i===0?s.video:reader;
       await seek({video},captureTime,video===decoder?readerAbort.signal:undefined);
       // The decoder seeks just inside the displayed frame. The measurement
       // keeps its presentation timestamp (or its clipped interval start).
-      const time=sourcePlan?timeRequested:video.currentTime;
+      const time=sourcePlan||config.source_rate_basis==='constant'?timeRequested:video.currentTime;
       capture.getContext('2d').drawImage(video,0,0,capture.width,capture.height);
       const blob=await new Promise(resolve=>capture.toBlob(resolve,'image/jpeg',.9));
       if(readerAbort.signal.aborted)throw readerAbort.signal.reason;
@@ -389,6 +509,10 @@ async function analyze(){
       return {time,blob};
     };
     const sendFrame=async (i,url,{time,blob})=>{
+      if(i===0&&firstSide&&time===0&&blob===firstSide.blob&&state.session===firstSide.session_id){
+        if(url==='/api/app/motion/subject-scan')return {anchor_locked:true};
+        if(url==='/api/app/frame')return firstSide.result;
+      }
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'image/jpeg','X-App-Session':state.session,'X-Frame-Id':String(i),'X-Captured-At':String(performance.now()),'X-Source-Seconds':String(time)},body:blob,signal:state.request.signal});
       const result=await response.json();
       if(!response.ok){
@@ -433,10 +557,12 @@ async function analyze(){
           }else{
             const {blob,time}=input;
             if(!result.motion_sample||result.info?.contains_source_pixels!==false)throw Error('未取得有效骨架输出。');
+            if(!state.stopRequested)prepareTwin?.(blob,result.motion_sample,result.twin_subject);
             if(refinement)$('progress').max+=refinement.observe(i,result.motion_sample);
             const bytes=(result.image_jpeg.length+result.image_png.length)*.75+blob.size;
             if(loaded().reduce((n,p)=>n+p.bytes,0)+bytes>LIMIT)throw Error('预览已达到内存上限，请使用更短的视频。');
             s.bytes+=bytes;s.frames.push({source_seconds:result.motion_sample.source_seconds,jpeg:result.image_jpeg,png:result.image_png,sample:result.motion_sample,angleCandidates:result.motion_sample.angle_candidates,source:blob});
+            workbench.showCaptureProgress?.(s,performance.now()-requestBegan,result.squat_preview);
             message(`正在分析${s.id==='primary'?'本次':'对比'}练习 · ${i+1} / ${times.length}`);
             if(previewError)throw previewError;
             if(!state.stopRequested&&i+1<times.length&&!preview&&performance.now()>=nextPreview){
@@ -456,6 +582,7 @@ async function analyze(){
       s.report=await api('/api/app/motion/report',{session_id:state.session},state.request.signal);
       s.report.result_lifecycle={status:state.stopRequested?'stopped':'completed',returned_frames:s.frames.length,planned_frames:times.length,
         time_to_report_ms:Math.round(performance.now()-requestBegan)};
+      if(trimmed)s.report.result_lifecycle.standing_trim=trimmed;
       if(refinement)s.report.result_lifecycle.sampling=refinement.receipt();
       if(sourcePlan)s.report.result_lifecycle.sampling={method:'source_presentation_times_v1'};
       s.inference=s.report.inference_provenance||{app_revision:s.report.app_revision,analysis_version:s.report.analysis_version,model_version:s.report.app_revision===state.version.app_revision?state.version.model_version:null};
@@ -468,7 +595,7 @@ async function analyze(){
         message('正在原片附近查找可以重新框选的画面…');
         try{
           await lastRead;
-          const anchor=sourcePlan?.selection?.seconds??s.subjectSelection.seconds;
+          const anchor=sourcePlan?.selection?.seconds??config.subject_selection.seconds;
           for(const frame of nearbySubjectFrames(times,anchor)){
             if(state.stopRequested)break;
             const input=await readInput(frame.index,frame.time,false);
@@ -508,7 +635,9 @@ async function analyze(){
   await moveToGroupFrame(firstView?.source_seconds??beginning());const views=new Set(viewSegments(target).map(s=>s.view));
   const subject=report?.foreground_subject, observations=subject?.samples||[];
   const covered=observations.filter(s=>s.status==='locked' && s.track_id===subject.track_id).length;
-  message(report?.config.subject_selection?(covered<observations.length?`框选人物在 ${covered} / ${observations.length} 个采样画面中可追踪。其余画面等待确认。`:'已完成框选人物的分析，可播放回看。'):
+  const trimmed=report?.result_lifecycle?.standing_trim;
+  const scopeNote=trimmed?'本次分析 '+trimmed.start.toFixed(2)+' 至 '+trimmed.end.toFixed(2)+' 秒，原片已保留。':'';
+  message(report?.config.subject_selection?scopeNote+(covered<observations.length?`框选人物在 ${covered} / ${observations.length} 个采样画面中可追踪。其余画面等待确认。`:'已完成框选人物的分析，可播放回看。'):
     task==='other'?'分析完成，可回看骨架和身体角度。':
     report?.view_segmentation?(views.has('front')||views.has('side')?'自动分段完成，可切换正面、侧面或点击片段回看。':'暂未识别到稳定视角，骨架可继续回看；可在“调整片段”中指定视角。'):'分析完成，可播放回看或切换动作。');
   }catch(error){if(current&&!current.report&&current.frames.length){message('当前分析未完成，正在保留已返回结果…');}message(error.name==='AbortError'?'分析已停止，可重新开始。':error.message);}
@@ -534,7 +663,8 @@ function openSettings(adjust=false){if(state.busy||state.exporting||active().cac
   $('source-rate-hint').textContent=({constant:'已从原片读取固定帧率。',average:'原片为可变帧率。此处显示平均值。',declared:'已读取视频轨道声明的帧率。',manual:'使用手动确认的帧率。',unverified:'原片没有可读取的帧率，当前使用估计值。'})[basis]||'沿用已有的帧率设置。';
   if(basis==='average' && active().sourceFrameClock)$('source-rate-hint').textContent='原片为可变帧率。上方为平均值，精细档按每帧的实际时间读取。';
   $('confirm-rate-label').hidden=!['declared','unverified'].includes(basis);$('confirm-rate').checked=false;
-  $('subject-mode').value=c.subject_mode||'single_person';$('analysis-start').value=c.analysis_range?.start??0;$('analysis-end').value=c.analysis_range?.end??'';
+  const manualRange=!active().pendingConfig&&active().report?.result_lifecycle?.standing_trim?null:c.analysis_range;
+  $('subject-mode').value=c.subject_mode||'single_person';$('analysis-start').value=manualRange?.start??0;$('analysis-end').value=manualRange?.end??'';
   for(const view of ['front','side']){const s=c.segments.find(s=>s.view===view)||detected.find(s=>s.view===view);$(view+'-start').value=s?.start??(view==='front'?0:'');$(view+'-end').value=s?.end??'';}
   $('segment-fields').hidden=$('view').value!=='segments';$('settings-error').textContent='';$('settings').showModal();}
 function applySettings(){const fps=Number($('fps').value);if(!Number.isFinite(fps)||fps<1||fps>240){$('settings-error').textContent='源视频帧率需在 1—240 之间。';return;}
@@ -910,13 +1040,14 @@ async function evaluatedSlot(s){
   const original=s.report, calibration=s.groundCalibration;
   if(s.evaluationReport!==original){
     let assessment=original.squat_assessment;
-    if(assessment?.practice_evaluation?.version!=='squat-practice-evaluation-v8'||calibration){
+    if(assessment?.practice_evaluation?.version!=='squat-practice-evaluation-v8'||calibration||
+       (assessment.coaching_goal?.id==='controlled_descent_2s' && !assessment.goal_feedback?.all_repetitions)){
       const previous=s.derivedFor===original?s.derivedAssessment:assessment;
       const chosen=previous?.coaching_goal;
       assessment=await api('/api/app/motion/review',{
         report:previous?{...original,squat_assessment:previous}:original,
         goal:chosen?.id?{id:chosen.id,selected_by:chosen.selected_by}:null,
-        reference_leg:original.config?.side||'auto',
+        reference_leg:previous?.reference_leg_preference||original.config?.side||'auto',
         ...(calibration?{ground_calibration:calibration}:{})
       });
     }

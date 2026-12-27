@@ -21,6 +21,15 @@ button, .auth-link { min-height: var(--ios-control); cursor: pointer; font: inhe
 .auth-primary { width: 100%; margin-top: 14px; background: var(--ios-blue); color: var(--ios-on-blue); border: 0; border-radius: 12px; font-weight: 650; }
 .auth-primary:hover { background: color-mix(in srgb,var(--ios-blue),var(--ios-ink) 13%); }
 .auth-primary:disabled { background: var(--ios-fill); color: var(--ios-muted); cursor: wait; }
+.auth-demo {
+  display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:50px;
+  margin-top:12px; border-radius:14px; border:1px solid #779acd; background:#162a47; color:#deebff; font-weight:650;
+}
+.auth-demo:is(:hover,:focus-visible) {background:#203e65; border-color:#c3ddff}
+#demo-note {margin:12px 0 0;text-align:center;color:#becde3;font-size:.875rem;line-height:1.65}
+@media(max-height:730px) {
+  html[data-motion-auth]:not([data-auth-management]) body .auth-main:has(.demo-entry) {padding-block:18px}
+}
 .auth-link { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 550; }
 button.auth-link { background: none; border: 0; }
 .auth-link:hover { text-decoration: underline; text-underline-offset: 4px; }

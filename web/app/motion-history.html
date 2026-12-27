@@ -12,12 +12,13 @@
   <nav class="topbar" aria-label="主导航"><a class="back" href="/motion-studio.html#train"><span aria-hidden="true">‹</span> 运动分析</a></nav>
   <main>
     <header><div><h1>训练记录</h1><p id="count" aria-live="polite">正在读取本机记录…</p></div>
-      <button class="primary" id="import" type="button">导入复盘</button>
+      <button class="primary" id="import" type="button">导入复盘文件</button>
       <input type="file" accept=".json,application/json" id="file" hidden>
     </header>
     <div class="toolbar">
       <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="filter" placeholder="搜索动作或记录" aria-label="搜索动作或记录"></label>
       <button type="button" id="compare" aria-pressed="false">对比训练</button>
+      <button type="button" id="reference-compare" aria-pressed="false" hidden>找深蹲参考组</button>
     </div>
     <p id="message" role="status"></p>
     <button type="button" id="retry-history" hidden>重新读取</button>

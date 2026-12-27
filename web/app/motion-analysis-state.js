@@ -47,7 +47,7 @@ export function lowPositions(report){
     const foot=(a.foot_feedback?.observed_facts||a.foot_feedback?.recommendations||[]).filter(c=>c.evidence_frame_id===s.frame_id&&c.evidence_seconds===s.source_seconds);
     const body=(summary?.body||[]).filter(x=>x.time===s.source_seconds);
     const tempo=w.view==='side'?(a.goal_feedback?.suggestions||[]).filter(x=>x.window_id===w.id):[];
-    return {id:w.id,view:w.view,time:s.source_seconds,frame_id:s.frame_id,track_id:s.track_id,start:w.start,end:w.end,
+    return {id:w.id,view:w.view,time:s.source_seconds,frame_id:s.frame_id,track_id:s.track_id,start:w.standing_start??w.start,end:w.end,
       completion:w.completion_text||'动作边界仍需回看确认。',knees,foot,body,tempo,
       action:actionEvidence(w,s,report.samples),
       native_points:native?.kpts_xy||[],joint_eligibility:native?.joint_eligibility||[],
@@ -72,6 +72,22 @@ export function actionEvidence(window,anchor,samples=[]){
   return {start,end,low:anchor.source_seconds,start_observed:startObserved,end_observed:endObserved,
     complete,side,points,label:complete?'完整动作候选':'已观测动作片段',
     boundary_note:complete?'同一测量侧的开始、下降及回站候选。':!startObserved?'片段起点未获完整下降证据。':!endObserved?'结束尚未确认回站，回看到观测末端。':'动作边界待回看确认。'};
+}
+
+// A missing measurement is different from a measured group with no full cycle.
+export function reviewCount(poses,task){
+  const count=poses.filter(p=>p.action?.complete===true).length;
+  const measured=task==='bodyweight_squat'&&poses.length>0&&poses.every(p=>
+    p.action?.complete===true||(!p.generic&&p.evaluation?.complete_observed===false&&p.action?.complete===false));
+  return count||measured?count+' 次':'待确认';
+}
+
+export function boundaryHint(pose){
+  const a=pose.action;
+  if(pose.generic||pose.view!=='side'||a?.complete!==false||pose.evaluation?.complete_observed!==false)return '';
+  const leg=({left:'左膝',right:'右膝'})[a.side]||'测量侧';
+  const missing=!a.start_observed&&!a.end_observed?'起点和回站':!a.start_observed?'下蹲起点':!a.end_observed?'回站':'完整起止';
+  return leg+'的'+missing+'未确认，这段只供回看。';
 }
 
 export function detailCrop(pose,part='leg'){
@@ -224,7 +240,7 @@ export async function buildLowReview(slot,readSkeleton){
   }
   return {schema:REVIEW_SCHEMA,source_identity:slot.sourceIdentity||null,analysis_range:slot.report.config?.analysis_range||null,
     inference:slot.inference||{app_revision:slot.report.app_revision,analysis_version:slot.report.analysis_version},
-    poses,charts:buildReviewCharts(slot.report,poses),reference_leg_preference:slot.referenceLegOverride||'auto',goal:['squat-practice-evaluation-v6','squat-practice-evaluation-v7','squat-practice-evaluation-v8'].includes(evaluation?.version)?(slot.report.squat_assessment?.depth_goal==='parallel'?'本次目标为大腿接近平行地面。':'本次未设平行深度目标。'):slot.report.squat_assessment?.user_summary?.goal_text||'按本次练习目标复盘。',
+    poses,charts:buildReviewCharts(slot.report,poses),reference_leg_preference:slot.referenceLegOverride||slot.report.squat_assessment?.reference_leg_preference||slot.report.config?.side||'auto',goal:['squat-practice-evaluation-v6','squat-practice-evaluation-v7','squat-practice-evaluation-v8'].includes(evaluation?.version)?(slot.report.squat_assessment?.depth_goal==='parallel'?'本次目标为大腿接近平行地面。':'本次未设平行深度目标。'):slot.report.squat_assessment?.user_summary?.goal_text||'按本次练习目标复盘。',
     unknown:slot.report.squat_assessment?.user_summary?.unknown||['旧记录没有新版语言说明，可在视频窗口更新复盘。'],
     references:slot.report.squat_assessment?.references||{},
     contains_source_pixels:false,numeric_difference_enabled:false,

@@ -14,8 +14,8 @@ document.body.classList.toggle('studio-review',studio);
 let studioLoad=0;
 const desk=typeof createReviewDesk==='function'?createReviewDesk({
  defaultTab:embedded&&quickReport?'evidence':'overview',
- markGround(){inspectGround(true);},
- recalibrated(next,record,url){receive(next,generation,record,url);desk.setTab('evidence');$('pose-details').open=true;status('地面线已确认，读数已更新。');},
+ markGround(){inspectGround(packet?.poses[index]?.evaluation?.ground?.status!=='candidate');},
+ recalibrated(next,record,url){receive(next,generation,record,url);desk.setTab(document.body.classList.contains('example-review')?'overview':'evidence');$('pose-details').open=true;status('地面线已确认，读数已更新。');},
  select(i){if(packet?.poses[i]){index=i;renderPose();}},
  locate(q){const p=packet?.poses[index];if(linked&&p)send('squat-analysis-evidence-seek',{frame_id:p.frame_id,time:p.time,evidence_frame:q.frame_id,evidence_time:q.time});}
 }):null;
@@ -152,9 +152,17 @@ window.addEventListener('message',async e=>{
  if(!trustedHost||!sameReviewChannel(e,{origin,source:host,token}))return;
  try{
    if(e.data.type==='motion-studio-suspend'){desk?.pause();$('demo-video').pause();return;}
+  if(studio&&e.data.type==='motion-studio-twin'){desk?.attachTwin(e.data.spatial);return;}
+  if(studio&&e.data.type==='motion-studio-position'&&e.data.moment){
+     desk?.openMoment(e.data.moment.index,e.data.moment.time);
+     return;
+   }
   if(studio&&e.data.type==='motion-studio-record'){
      const load=++studioLoad;linked=false;const value=await packetFromRecord(e.data.record);
-     if(load===studioLoad)receive(value,e.data.generation,e.data.record,e.data.mediaUrl,e.data.actions);
+     if(load===studioLoad){
+       receive(value,e.data.generation,e.data.record,e.data.mediaUrl,e.data.actions);
+       if(e.data.moment)desk?.openMoment(e.data.moment.index,e.data.moment.time);
+     }
      return;
    }
    if(!linked)return;
@@ -172,17 +180,26 @@ for(const view of ['side','front'])$('view-'+view).addEventListener('click',()=>
 $('pose-select').addEventListener('change',()=>{index=Number($('pose-select').value);renderPose();});
 function inspectGround(edit=false){const p=packet?.poses[index];if(!p||!linked&&!desk?.hasPicture()||p.view!=='side'||!p.original_available&&!p.overlay_available)return;
  $('pose-details').open=true;calibrating=edit;calibrationPose=p.id;groundPoints=[];groundCursor=p.evaluation?.ground?.line?.[0]||[.4,.85];document.body.classList.toggle('calibrating',edit);document.body.classList.add('flow-ground-inspect');
- $('ground-hint').hidden=false;$('ground-hint').textContent=edit?'沿脚底前后方向，在地面上点选两点。也可用方向键移动十字、回车选点，Esc取消。':'黄色虚线是地面方向候选。确认它沿脚底前后方向后，点击“确认这条线”；不合适可重新定位。';
+ const g=p.evaluation?.ground;
+ const why=g?.reason==='ground_inconsistent'?'脚边的线在前后帧不一致。':g?.sequence==='limited'?'前后帧的地面参照不足。':g?.sequence==='consistent'?'前后帧有相近的地面线。':'';
+ $('ground-hint').hidden=false;$('ground-hint').textContent=why+(edit?'沿脚底前后方向，在地面上点选两点。也可用方向键移动十字、回车选点，Esc取消。':g?.status==='confirmed'?'绿色线是本次已确认的地面方向。':g?.status==='candidate'?'核对黄色虚线是否沿脚边地面。准确时点“确认这条线”，否则重新标出两点。':'请在脚边地面标出两点。');
  requestImage(p.original_available?'original':'overlay');$('pose-details').scrollIntoView({block:'start',behavior:'instant'});
 }
 $('ground-inspect').addEventListener('click',()=>inspectGround(false));
 $('ground-calibrate').addEventListener('click',()=>inspectGround(true));
+$('cancel-ground')?.addEventListener('click',()=>{
+ if(!calibrating)return;
+ calibrating=false;groundPoints=[];document.body.classList.remove('calibrating');
+ $('ground-hint').textContent='已取消地面校准。';paint(packet.poses[index]);
+ if(document.body.classList.contains('sample-detail'))desk?.setTab('overview');
+});
 function submitGround(line){const p=packet?.poses[index];if(!p)return;
  const length=Math.hypot((line[1][0]-line[0][0])*p.width,(line[1][1]-line[0][1])*p.height);
  if(length<16){groundPoints=[];$('ground-hint').textContent='两点太近，请沿地面方向选得更远一些。';paint(p);return;}
+ if(Math.abs(line[1][1]-line[0][1])*p.height>length*.5){groundPoints=[];$('ground-hint').textContent='这条线过陡。请重选脚边地面，或调平相机后再拍。';paint(p);return;}
  calibrating=false;document.body.classList.remove('calibrating');$('ground-hint').textContent='正在更新大腿倾角与膝内角的联合评价…';
  if(linked)send('squat-analysis-ground-line',{frame_id:p.frame_id,time:p.time,line});
- else desk?.calibrate(p,line).catch(err=>{$('ground-hint').textContent=err.message;});
+ else desk?.calibrate(p,line).catch(err=>{if(packet?.poses[index]===p)status(err.message);});
 }
 $('ground-confirm').addEventListener('click',()=>{const p=packet?.poses[index];if(['original','overlay'].includes(mode)&&p?.evaluation?.ground?.line)submitGround(p.evaluation.ground.line);});
 function chooseGroundPoint(q){if(!calibrating||!['original','overlay'].includes(mode))return;groundCursor=q;groundPoints.push(q);paint(packet.poses[index]);if(groundPoints.length===2)submitGround(groundPoints);else $('ground-hint').textContent='已选第一点，请沿脚底前后方向再选一个地面点。';}
@@ -191,7 +208,7 @@ $('pose-canvas').addEventListener('pointerdown',event=>{if(!calibrating||!bitmap
  if(x>=0&&x<=1&&y>=0&&y<=1)chooseGroundPoint([x,y]);
 });
 $('pose-canvas').addEventListener('keydown',event=>{if(!calibrating)return;
- if(event.key==='Escape'){calibrating=false;groundPoints=[];document.body.classList.remove('calibrating');$('ground-hint').textContent='已取消地面校准。';paint(packet.poses[index]);return;}
+ if(event.key==='Escape'){event.preventDefault();$('cancel-ground').click();return;}
  if(event.key==='Enter'){event.preventDefault();chooseGroundPoint([...groundCursor]);return;}
  const change={ArrowLeft:[-.005,0],ArrowRight:[.005,0],ArrowUp:[0,-.005],ArrowDown:[0,.005]}[event.key];
  if(change){event.preventDefault();groundCursor=groundCursor.map((v,i)=>Math.max(0,Math.min(1,v+change[i]*(event.shiftKey?5:1))));paint(packet.poses[index]);}

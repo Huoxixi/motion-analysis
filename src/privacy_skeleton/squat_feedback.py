@@ -102,6 +102,8 @@ def reconcile_windows(report, windows):
         after = [w['anchor_seconds'] for w in same if w['anchor_seconds'] > window['anchor_seconds']]
         lower = max(before, default=window.get('observation_block_start', window['start']))
         upper = min(after, default=window.get('observation_block_end', window['end']))
+        if window.get('height_partition'):
+            lower, upper = max(lower, window['start']), min(upper, window['end'])
         chains = {side: _chain(samples, side, window, lower, upper, thresholds) for side in ('left', 'right')}
         for chain in chains.values():
             if chain.get('complete_cycle_candidate') and any(
@@ -169,6 +171,9 @@ def tempo_feedback(windows, goal):
         elif low > target+.2:
             decision = 'no_need_to_slow_further'
             text = f'本次下降约{low:.1f}–{high:.1f}秒，已超过所选约{target:g}秒目标；这条目标不要求继续放慢，也不据此要求加快。'
+        elif low <= target-.2 or high >= target+.2:
+            decision = 'target_boundary'
+            text = f'两侧下降用时 {low:.2f}–{high:.2f} 秒，触及所选节奏范围的边缘，先回看下降起点和转折。'
         else:
             decision = 'near_selected_goal'
             text = f'本次下降约{low:.1f}–{high:.1f}秒，与所选约{target:g}秒目标接近；下次先保持这个节奏。'
@@ -183,5 +188,5 @@ def tempo_feedback(windows, goal):
             'limits': '时长依赖实验阶段判据；2秒为练习目标，不是统一合格线，不判断姿势错误或保证训练效果。',
             'posture_numeric_adjustment': None, 'independent_effectiveness_verified': False})
     return {'version': GOAL_VERSION, 'status': 'available' if suggestions else 'insufficient_phase_evidence',
-            'goal': goal, 'suggestions': suggestions[:3], 'unavailable': unavailable,
+            'goal': goal, 'all_repetitions': True, 'suggestions': suggestions, 'unavailable': unavailable,
             'tolerance_seconds': .2, 'tolerance_role': 'engineering_goal_feedback_band_not_clinical_error_bound'}

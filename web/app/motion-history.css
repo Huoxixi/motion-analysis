@@ -39,3 +39,18 @@ a.record-main:hover strong{text-decoration:underline;text-underline-offset:3px}
   .sheet-head,#compare-tray{background:color-mix(in srgb,var(--surface) calc(var(--material-opacity,.85)*100%),transparent)}
 }
 
+
+body.embedded main {max-width:1040px;padding:48px 16px}
+body.embedded main>header {display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 32px}
+body.embedded main>header h1 {font-size:32px;line-height:1.25;letter-spacing:-.02em;margin:0}
+body.embedded #count {margin:4px 0 0}
+body.embedded #count:empty,body.embedded .toolbar[hidden],body.embedded button[hidden] {display:none}
+body.embedded .toolbar {gap:8px;margin:0 0 24px}
+body.embedded .group {padding:0 16px}
+body.embedded .empty {padding:48px 8px;text-align:center}
+body.embedded #import {padding:8px 16px;min-height:48px;border-radius:16px}
+@media(max-width:600px){
+  body.embedded main {padding:32px 16px}
+  body.embedded main>header h1 {font-size:24px}
+  body.embedded #import {font-size:14px;padding-inline:8px}
+}

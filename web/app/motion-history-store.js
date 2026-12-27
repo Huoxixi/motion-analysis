@@ -50,6 +50,7 @@ function runningIntervals(report,timeIndex) {
 }
 
 const accountScope = globalThis.document?.documentElement?.dataset?.motionAccount;
+const demo = globalThis.document?.documentElement?.hasAttribute('data-motion-demo');
 const useLegacyDatabase = globalThis.document?.documentElement?.hasAttribute('data-motion-legacy');
 const DB_NAME = 'motion-training-history' + (accountScope && !useLegacyDatabase ? `-${accountScope}` : '');
 const STORES = ['entries', 'files'];
@@ -158,7 +159,7 @@ export async function rememberResult(result, name, originalFile) {
 }
 
 const historyAPI = '/api/app/motion/history';
-const localEntries = () => transaction(['entries'], 'readonly', tx => tx.objectStore('entries').getAll());
+const localEntries = () => demo ? [] : transaction(['entries'], 'readonly', tx => tx.objectStore('entries').getAll());
 const removeLocal = id => transaction(STORES, 'readwrite', tx => {
   tx.objectStore('files').delete(id);
   return tx.objectStore('entries').delete(id);
@@ -174,7 +175,7 @@ async function saveOnDevice(result, title, migration = false) {
   // Previously installed servers only support portable files and browser storage.
   if (response.status===404) return 'legacy';
   if (!response.ok) {
-    if(response.status===507) throw Error('本机复盘存储已满。可以先导出并移除旧记录。');
+    if(response.status===507) throw Error(demo?'演示存储空间不足，请先导出并移除旧记录。':'本机复盘存储已满。可以先导出并移除旧记录。');
     throw Error(response.status===400 ? '复盘内容未通过本机文件校验。' : '本机训练记录暂时无法写入。');
   }
   return (await response.json()).available===false ? 'removed' : 'saved';
@@ -220,6 +221,7 @@ export async function readHistoryFile(id) {
   try {
     response=await fetch(historyAPI+'/'+id);
   } catch { /* During an update a browser record may still be present. */ }
+  if (!response?.ok && demo) throw Error('本次演示找不到这份记录。');
   if (!response?.ok) return localFile(id);
   return new File([await response.blob()], 'training.skeleton.json', {type:'application/json'});
 }
@@ -229,6 +231,7 @@ export async function removeHistory(id) {
   const response=await fetch(historyAPI+'/remove',{method:'POST',body:'{}',
     headers:{'Content-Type':'application/json','X-Review-Id':id}});
   if (!response.ok && response.status!==404) throw Error('本机训练记录暂时无法移除。');
+  if (demo) return;
   try { await removeLocal(id); } catch(e) { if (!response.ok) throw e; }
 }
 

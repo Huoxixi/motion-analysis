@@ -27,7 +27,11 @@ export function reviewChartSeries(charts, pose, whole = false) {
   const end = whole ? group.rows.at(-1)[1] : pose.action?.end ?? pose.end;
   if (!finite(start) || !finite(end) || end < start) return null;
   const rows = group.rows.filter(row => row[1] >= start && row[1] <= end);
+  const squatMetrics = group.view === 'front'
+    ? ['hip_height_image','heel_shoulder_ratio','shoulder_tilt_deg']
+    : ['knee_flexion_deg','knee_internal_deg','shank_tilt_deg','trunk_tilt_deg','hip_height_image','hip_internal_deg'];
   const series = charts.metrics.flatMap(([key, label, unit], column) => {
+    if (charts.task === 'bodyweight_squat' && !squatMetrics.includes(key)) return [];
     const runs = [];
     let previous = null;
     for (const row of rows) {
@@ -193,7 +197,7 @@ export function renderReviewCharts(container, packet, pose, onSelect) {
   if (!pose) {preferences.delete(container); return;}
   let state = preferences.get(container);
   if (state?.packet !== packet) {
-    state = {packet, whole:false, metricsByGroup:new Map(), expanded:false};
+    state = {packet, whole:false, metricsByGroup:new Map(), extrasByGroup:new Map(), expanded:false};
     preferences.set(container,state);
   }
   state.show = null;
@@ -230,25 +234,45 @@ export function renderReviewCharts(container, packet, pose, onSelect) {
   }
   const {group,series} = context;
   const preferred = state.metricsByGroup.get(group.key) || [];
-  const chosen = [...new Set([...preferred,...series.map(s=>s.key)])].map(key => series.find(s=>s.key===key)).filter(Boolean).slice(0,2);
+  const squat = packet.charts.task === 'bodyweight_squat';
+  const ordered = [...new Set([...preferred,...series.map(s=>s.key)])].map(key => series.find(s=>s.key===key)).filter(Boolean);
+  const additional = state.extrasByGroup.get(group.key) || [];
+  const chosen = squat ? [ordered[0], ...series.filter(s=>s.key!==ordered[0].key && additional.includes(s.key))] : ordered.slice(0,2);
   const firstHost=element('div',measurement);
   const extra=element('details',measurement);
   extra.className='rc-extra';
-  element('summary',extra,'对照另一项指标');
-  extra.hidden=chosen.length<2;
+  element('summary',extra,squat ? '选择更多指标图' : '对照另一项指标');
+  extra.hidden=series.length<2;
   extra.open=state.expanded;
   extra.ontoggle=()=>{if(extra.isConnected)state.expanded=extra.open;};
+  if(squat){
+    for(const s of series.filter(entry=>entry.key!==chosen[0].key)){
+      const label=element('label',extra);
+      label.className='rc-choice';
+      const input=element('input',label);
+      input.type='checkbox';input.value=s.key;input.checked=additional.includes(s.key);
+      label.append(s.label);
+      input.onchange=()=>{
+        state.extrasByGroup.set(group.key,input.checked ? [...additional,s.key] : additional.filter(k=>k!==s.key));
+        state.expanded=true;
+        renderReviewCharts(container,packet,pose,onSelect);
+        [...container.querySelectorAll('.rc-choice input')].find(i=>i.value===s.key)?.focus({preventScroll:true});
+      };
+    }
+  }
+  const extraHost=squat ? element('div',measurement) : extra;
   const caption = element('p',measurement);
   caption.className = 'rc-context';
   const side = group.side === 'left' ? '左侧' : group.side === 'right' ? '右侧' : '';
   const id = (group.view === 'front'?'正面':'侧面') + (side?' · '+side:'');
-  const cursors = chosen.map((s,index) => seriesCard(index?extra:firstHost,s,context,key => {
+  const cursors = chosen.map((s,index) => seriesCard(index?extraHost:firstHost,s,context,key => {
     const keys = chosen.map(c=>c.key), other = keys.indexOf(key);
     if (other !== -1) keys[other] = keys[index];
     keys[index] = key;
-    state.metricsByGroup.set(group.key,keys);
+    state.metricsByGroup.set(group.key,squat ? keys.slice(0,1) : keys);
+    if(squat) state.extrasByGroup.set(group.key,[...additional.filter(k=>!series.some(entry=>entry.key===k)),...keys.slice(1)]);
     renderReviewCharts(container,packet,pose,onSelect);
-    container.querySelectorAll('.rc-measurement select')[index]?.focus({preventScroll:true});
+    [...container.querySelectorAll('.rc-measurement select')].find(select=>select.value===key)?.focus({preventScroll:true});
   }, point => {
     show(point);
     onSelect?.({frame_id:point.frame_id,time:point.time,view:group.view,track_id:group.track_id,side:group.side});

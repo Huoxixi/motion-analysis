@@ -149,6 +149,9 @@ export function motionGroups(report, assessment = report.squat_assessment, segme
         if (event.kind!=='squat_cycle_candidate') continue;
         const [a,b,c]=[event.start,event.peak,event.end].map(t=>times.get(t));
         if (!(a<b && b<c)) continue;
+        const partitioned = (assessment?.low_windows || []).filter(w=>w.height_partition && w.view==='side' &&
+          w.track_id===group.track && event.start<w.anchor_seconds && w.anchor_seconds<event.end);
+        if (partitioned.length>1) continue;
         if (actions.some(rep=>rep.complete && timeOf(rep.start)<event.end && timeOf(rep.end)>event.start)) continue;
         const segment=rows.slice(a,c+1);
         if (!segment.every((r,i)=>r.view==='side' && !r.reason && r.track_id===group.track &&

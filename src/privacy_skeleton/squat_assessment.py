@@ -12,7 +12,7 @@ from .squat_foot_feedback import foot_feedback, knowledge_catalog
 from .squat_user_review import user_review
 from .squat_depth_goal import depth_goal_feedback, LIBRARY as ANGLE_LIBRARY
 from .squat_practice_evaluation import evaluate_practice
-from .motion_front_cycles import front_projection_cycles
+from .motion_front_cycles import front_projection_cycles, front_departure, front_return
 from .squat_coaching_feedback import SOURCES as COACHING_SOURCES
 
 VERSION = 'squat-evidence-assessment-v8'
@@ -219,21 +219,48 @@ def low_windows(observations, events, excluded_steps=()):
                         e['start'] >= block[0]['source_seconds']-1e-6 and e['end'] <= block[-1]['source_seconds']+1e-6]
             excluded_in_block = [e for e in excluded_steps if e['track_id'] == block[0]['track_id']
                                  and e['end'] >= block[0]['source_seconds'] and e['start'] <= block[-1]['source_seconds']]
-            spans = [(e['start'], e['end'], True, e) for e in relevant]
-            if not spans:
-                spans = [(a, b, complete, None) for a, b, complete in _excursions(block)]
+            excursions = []
+            for a, b, returned in _excursions(block):
+                subset = [x for x in block if a <= x['source_seconds'] <= b]
+                if len(subset) >= 3:
+                    low = min(subset, key=lambda x: x['values']['hip_height_image'])['source_seconds']
+                    excursions.append((a, b, returned, low))
+            spans = []
+            for event in relevant:
+                start, end = event['start'], event['end']
+                inside = [(a, b, returned) for a, b, returned, low in excursions
+                          if returned and start < low < end]
+                if len(inside) > 1:
+                    spans.extend((max(a, start), min(b, end), returned, None, True)
+                                 for a, b, returned in inside)
+                else:
+                    spans.append((start, end, True, event, False))
+            spans.extend((a, b, returned, None, bool(relevant))
+                         for a, b, returned, low in excursions
+                         if not any(e['start'] <= low <= e['end'] for e in relevant))
+            spans.sort(key=lambda span: span[0])
         else:
-            spans = [(a, b, complete, None) for a, b, complete in _excursions(block)]
-        for a, b, complete, event in spans:
+            spans = [(a, b, complete, None, False) for a, b, complete in _excursions(block)]
+        for pos, (a, b, complete, event, height_partition) in enumerate(spans):
             subset = [x for x in block if a-1e-6 <= x['source_seconds'] <= b+1e-6]
             if len(subset) >= 3:
                 window = _window(subset, event, complete)
+                if window['view'] == 'front':
+                    departure = front_departure(subset)
+                    if departure:
+                        window['standing_start'] = window['start']
+                        window['start'] = subset[departure]['source_seconds']
+                        window['start_frame_id'] = subset[departure]['frame_id']
+                    next_start = spans[pos+1][0] if pos+1 < len(spans) else block[-1]['source_seconds']
+                    front_return(window, block, next_start)
                 if (block[0]['view'] == 'side' and not event and any(
                         e['start'] <= window['anchor_seconds'] <= e['end'] or
                         a <= e['peak'] <= b for e in excluded_in_block)):
                     continue
                 window.update(observation_block_start=block[0]['source_seconds'],
                               observation_block_end=block[-1]['source_seconds'])
+                if height_partition:
+                    window['height_partition'] = True
                 windows.append(window)
     for i, item in enumerate(windows):
         item['id'] = f'low-{i+1}'

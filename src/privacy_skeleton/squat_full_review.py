@@ -2,7 +2,7 @@
 import math
 
 from .feet import qualified_foot
-from .squat_ground import thigh_geometry
+from .squat_ground import REFERENCE, thigh_geometry
 
 SIDES = {'left': (11, 13, 15), 'right': (12, 14, 16)}
 
@@ -246,21 +246,21 @@ def depth_topic(e,anchor,n):
     a=g.get('thigh_above_parallel_deg')
     if confirmed and finite(a):
         band=g.get('thigh_sensitivity_deg')
-        boundary=bool(band and any(band[0]<=cut<=band[1] for cut in (-8,8)))
-        relation='接近平行' if abs(a)<=8 else '高于平行' if a>0 else '低于平行'
+        tolerance=REFERENCE['parallel_tolerance_deg']
+        boundary=bool(band and any(band[0]<=cut<=band[1] for cut in (-tolerance,tolerance)))
+        relation='接近平行' if abs(a)<=tolerance else '高于平行' if a>0 else '低于平行'
         advice='这次接近平行范围的边界，先保持这个深度。' if boundary else {
             '接近平行':'这次大腿已经接近平行了，下一遍可以保持。',
             '高于平行':'按这次的平行目标，下一遍可以再蹲低一点。',
             '低于平行':'这次已经过了平行位置。想停在平行附近的话，下一遍稍早起身就好。'}[relation]
-        if not band:
-            advice='先保持这次的下蹲深度。'
-        elif not boundary and relation!='接近平行':
-            if e.get('depth_goal')!='parallel':
-                advice='这帧大腿高于平行位置。' if a>0 else '这帧大腿低于平行位置。'
-            elif not e.get('complete_observed'):
-                advice='下一遍拍全下蹲和站起，再比较最低点。'
+        if e.get('depth_goal')!='parallel':
+            advice=f'这帧大腿相对地面 {a:+.1f}°。'
+        elif not e.get('complete_observed'):
+            advice='下一遍拍全下蹲和站起，再比较最低点。'
+        elif not band:
+            advice='这帧保留大腿对地面的角度，取点范围还需复核。'
         return topic('depth','大腿与地面','侧面低位',advice,f'低位大腿相对地面 {a:+.1f}°，'+('接近判断边界。' if boundary else relation+'。'),anchor,
-                     details=['髋到膝的连线与已确认的地面线比较。0° 为平行，正值表示髋高于膝。±8° 是练习比较范围。']+
+                     details=[f'髋到膝的连线与已确认的地面线比较。0° 为平行，正值表示髋高于膝。±{tolerance:g}° 是练习比较范围。']+
                      ([f'小幅改变取点和地面方向后，倾角在 {band[0]:+.1f}° 到 {band[1]:+.1f}° 之间。'] if band else []),values={'thigh_ground_deg':a,'sensitivity':band})
     if side in SIDES:
         hip,knee=(point(n,i) for i in SIDES[side][:2])
@@ -362,6 +362,10 @@ def full_review(samples, w, observations, e):
     side=e.get('reference_leg')
     chain=(w.get('knee_chains') or {}).get(side) or {}
     start=min(chain['start'],w['start']) if finite(chain.get('start')) else w['start']
+    if w['view']=='front':
+        # Stance and toe direction describe the opening pose. Only motion
+        # measurements use the departure from that pose as their start.
+        start=w.get('standing_start',w['start'])
     end=max(chain['end'],w['end']) if finite(chain.get('end')) else w['end']
     rows=[]
     for row in samples:
@@ -373,6 +377,7 @@ def full_review(samples, w, observations, e):
         rows.append((row if valid else {'source_seconds':row['source_seconds'],'frame_id':row['frame_id'],'reason':'unavailable'},n))
     anchor,n=next(((r,n) for r,n in rows if r['frame_id']==w['anchor_frame_id']),(None,{}))
     if w['view']=='front':
-        first,n0=next(((r,n) for r,n in rows if r['source_seconds']==w['start']),(None,{}))
-        return [front_heading(rows,w),front_stance(first,n0),knee_travel(rows,w),tempo_topic(rows,w,e)]
+        first,n0=next(((r,n) for r,n in rows if r['source_seconds']==start),(None,{}))
+        return [front_heading(rows,{**w,'start':start}),front_stance(first,n0),
+                knee_travel(rows,w),tempo_topic(rows,w,e)]
     return [knee_toe(rows,e),depth_topic(e,anchor,n),tempo_topic(rows,w,e)]

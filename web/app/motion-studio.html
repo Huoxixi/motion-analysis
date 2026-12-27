@@ -8,22 +8,81 @@
   <title>运动复盘</title>
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/motion-studio.css">
+  <link rel="stylesheet" href="/motion-atlas.css">
+  <link rel="preload" href="/assets/motion-atlas-icons.webp" as="image">
+  <link rel="preload" href="/assets/motion-atlas-moves.webp" as="image">
   <script type="module" src="/motion-studio.js"></script>
 </head>
 <body>
   <a href="#studio-content" class="skip">跳到内容</a>
   <header class="top">
-    <a class="brand" href="#train" aria-label="运动复盘 · 训练"><img src="/icon.svg" alt="" width="34" height="34">运动复盘</a>
+    <span id="brand" class="brand"><img src="/icon.svg" alt="" width="32" height="32">运动复盘</span>
+    <a id="sample-back" class="brand" href="#twin" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8"/></svg><span>返回数字分身</span></a>
     <a id="record-back" class="brand" href="#history" aria-label="返回训练记录" title="返回训练记录" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8"/></svg><span>返回训练记录</span></a>
     <nav aria-label="运动复盘导航">
-      <a href="#train" aria-current="page"><svg aria-hidden="true"><use href="#train-icon"/></svg><span>训练</span></a>
-      <a href="#sample"><svg aria-hidden="true"><use href="#sample-icon"/></svg><span>示例复盘</span></a>
+      <a href="#atlas" aria-current="page"><svg aria-hidden="true"><use href="#book-icon"/></svg><span>动作百科</span></a>
+      <a href="#twin"><svg aria-hidden="true"><use href="#twin-icon"/></svg><span>数字分身</span></a>
+      <a href="#train"><svg aria-hidden="true"><use href="#train-icon"/></svg><span>视频分析</span></a>
       <a href="#history"><svg aria-hidden="true"><use href="#history-icon"/></svg><span>训练记录</span></a>
     </nav>
     <button type="button" id="settings" aria-label="外观与信息" title="外观与信息" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#settings-icon"/></svg></button>
   </header>
   <main id="studio-content" tabindex="-1">
-    <iframe id="train" title="训练视频导入与分析"></iframe>
+    <section id="atlas" aria-label="动作百科" hidden>
+      <div class="atlas-inner">
+        <div id="atlas-browse">
+          <div class="atlas-title">
+            <svg aria-hidden="true" viewBox="-48 -34 96 69"><defs>
+              <linearGradient id="ocean" x2="100%" y2="100%"><stop stop-color="#4bc5ff"/><stop offset=".5" stop-color="#0b65fa"/><stop offset="1" stop-color="#1144c9"/></linearGradient>
+              <linearGradient id="ribbon" x2="100%" y2="100%"><stop stop-color="#2665ef"/><stop offset=".5" stop-color="#41b6ff"/><stop offset="1" stop-color="#32e9c4"/></linearGradient>
+            </defs><path d="M-43 -6 Q-44 -17 -33 -14 L-9 -8 C-2 -7 3 -2 7 5 L18 23 C20 30 10 35 3 30 Q-9 11 -29 11Z" fill="url(#ocean)"/><path d="M-25 27 Q-8 10 1 2 Q16 -11 35 -19 C47 -23 51 -9 42 -3 Q23 10 12 29 Q8 35 2 32 Q-10 26 -25 27Z" fill="url(#ribbon)"/><circle cx="-4" cy="-21" r="10.5" fill="url(#ocean)"/></svg>
+            <h1>动作百科</h1>
+          </div>
+          <form id="atlas-search" role="search" aria-label="搜索知识库">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input type="search" id="atlas-input" autocomplete="off" enterkeyhint="search" maxlength="80" aria-label="搜索动作、肌群或要点" placeholder="搜动作、肌群或要点">
+            <button type="button" id="atlas-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+            <button type="submit" aria-label="搜索"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+          </form>
+          <div id="atlas-categories" role="group" aria-label="按分类查找"></div>
+          <div id="atlas-list" aria-live="polite"><p>正在打开知识库…</p></div>
+        </div>
+        <article id="atlas-detail" hidden></article>
+      </div>
+      <dialog id="atlas-player" aria-labelledby="demo-name">
+        <header>
+          <h2 id="demo-name"></h2>
+          <button type="button" id="demo-close" autofocus>完成</button>
+        </header>
+        <p id="demo-loading" role="status">正在加载白模…</p>
+        <div id="demo-stage" hidden>
+          <div id="demo-view" tabindex="0" aria-label="三维教学示范，拖动或用方向键旋转视角">
+            <canvas id="demo-canvas"></canvas>
+            <svg id="demo-marks" aria-hidden="true"></svg>
+          </div>
+          <div id="demo-recording" hidden></div>
+        </div>
+        <div id="demo-controls" hidden>
+          <div class="demo-bar">
+            <button type="button" id="demo-play" aria-label="播放"></button>
+            <input type="range" id="demo-time" min="0" max="1000" aria-label="动作进度">
+            <strong id="demo-phase"></strong>
+          </div>
+          <p id="demo-cue"></p>
+          <div class="demo-tools">
+            <button type="button" id="demo-reset">重置视角</button>
+            <button type="button" id="demo-compare" aria-pressed="false" hidden>视频对照</button>
+            <span id="demo-note" role="status"></span>
+          </div>
+          <p id="demo-credit" hidden>按动作阶段对齐 · <a href="https://doi.org/10.17632/kgbb3yn47p.1" target="_blank" rel="noopener noreferrer">S Ashlesh Pai · 侧面样片节选</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+        </div>
+      </dialog>
+    </section>
+    <section id="twin" hidden aria-label="数字分身">
+      <iframe id="room" title="数字分身教学与动作观察"></iframe>
+      <div id="room-loading" role="status"><p>正在加载三维示范…</p><a href="#sample">示例复盘</a></div>
+    </section>
+    <iframe id="train" title="训练视频导入与分析" hidden></iframe>
     <iframe id="sample" title="深蹲示例复盘" hidden></iframe>
     <iframe id="history" title="本机训练记录" hidden></iframe>
     <section id="load-message" role="status" hidden><p></p><button id="retry" type="button" hidden>重新加载</button></section>
@@ -35,13 +94,31 @@
       <label><input type="radio" name="appearance" value="light">浅色</label>
       <label><input type="radio" name="appearance" value="dark">深色</label>
     </div></fieldset>
+    <fieldset><legend>动作百科插图</legend><div class="seg">
+      <label><input type="radio" name="illustration" value="female" checked>女版</label>
+      <label><input type="radio" name="illustration" value="male">男版</label>
+    </div></fieldset>
     <label class="setting" for="tint">导航栏透明度 <input id="tint" type="range" min="0" max="100" step="5"></label>
     <!-- hosted-account -->
-    <details><summary>示例素材来源</summary><p>S Ashlesh Pai 的 Multi-View Fitness Dataset v1。本例选用第 2 位练习者的侧面深蹲，取原片开头 6.53 秒，缩放转码并根据存档关节点绘制骨架。</p><p><a href="https://doi.org/10.17632/kgbb3yn47p.1" target="_blank" rel="noopener noreferrer">查看数据集</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p></details>
+    <details id="coach-api-settings">
+      <summary>训练解读 API</summary>
+      <form id="coach-api-form">
+        <label for="coach-base-url">API 地址</label>
+        <select id="coach-base-url" required></select>
+        <label for="coach-model">模型名称</label>
+        <input id="coach-model" type="text" required maxlength="128" autocomplete="off" spellcheck="false">
+        <label for="coach-api-key">API Key</label>
+        <input id="coach-api-key" type="password" required maxlength="1024" autocomplete="off">
+        <div class="coach-api-actions"><button type="submit">保存配置</button><button id="clear-coach-api" type="button" hidden>断开</button></div>
+        <p id="coach-api-status" role="status"></p>
+      </form>
+    </details>
+    <details><summary>示例素材来源</summary><p>S Ashlesh Pai 的 Multi-View Fitness Dataset v1。本例选用第 2 位练习者的侧面深蹲，缩放转码并根据存档关节点绘制骨架。</p><p><a href="https://doi.org/10.17632/kgbb3yn47p.1" target="_blank" rel="noopener noreferrer">查看数据集</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p></details>
   </dialog>
   <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
     <symbol id="train-icon" viewBox="0 0 24 24"><path d="M2.5 13H7l2.5-7 4.2 13 2.6-9 1.7 3h3.5"/></symbol>
-    <symbol id="sample-icon" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="4"/><path d="m10 8.5 5 3.5-5 3.5z"/></symbol>
+    <symbol id="book-icon" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+    <symbol id="twin-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
     <symbol id="history-icon" viewBox="0 0 24 24"><path d="M3.4 9a9 9 0 1 1 0 6M3 4.5V9h4.5M12 7v5l3.3 2.3"/></symbol>
     <symbol id="settings-icon" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h2m5 0h11"/><circle cx="12.5" cy="7" r="2.5"/><circle cx="7.5" cy="17" r="2.5"/></symbol>
   </defs></svg>

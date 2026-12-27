@@ -2,6 +2,13 @@
   "version": "motion-reference-20261105-v1",
   "status": "research_candidates",
   "sources": [
+    {"id": "REF-SQUAT-LEAN-001", "title": "Zawadka 等（2025），踝背屈受限与深蹲躯干运动", "url": "https://pubmed.ncbi.nlm.nih.gov/41196246/", "doi": "10.1016/j.jmpt.2025.10.050", "accessed": "2026-12-13", "adopted": "44 人的三维观察研究。组间差异只作解释背景，不能从二维倾角判断个人原因。"},
+    {"id": "REF-SQUAT-FORCE-001", "title": "Crowe 等（2020），双脚自重深蹲中的双侧垂直力差异", "url": "https://pubmed.ncbi.nlm.nih.gov/31425458/", "doi": "10.1519/JSC.0000000000003345", "accessed": "2026-12-13", "adopted": "区分外部测力与二维左右膝轨迹。不能从横移量推算垂直地面反作用力。"},
+    {"id": "REF-SQUAT-PACE-001", "title": "King 与 Hannan（2019），双脚自重深蹲的节奏与节段协调", "url": "https://pubmed.ncbi.nlm.nih.gov/31382298/", "doi": "10.1055/a-0965-7358", "accessed": "2026-12-13", "adopted": "区分下降、起身与不同节奏。项目只对照阶段用时，未复现三维协调分析。"},
+    {"id": "REF-SQUAT-COM-001", "title": "Kasahara 等（2024），深蹲中身体重心、下肢与躯干的关系", "url": "https://pubmed.ncbi.nlm.nih.gov/39132411/", "doi": "10.5114/jhk/183066", "accessed": "2026-12-13", "adopted": "区分三维重心运动与画面髋踝高度差。26 名健康年轻人重复平行深蹲，未验证本项目的二维测量。"},
+    {"id": "REF-SQUAT-FEEDBACK-001", "title": "Fry、Smith 与 Schilling（2003），负重深蹲时膝位置与髋膝力矩", "url": "https://pubmed.ncbi.nlm.nih.gov/14636100/", "adopted": "提醒解读者，自重侧拍中的膝相对鞋尖距离只描述可见位置。原实验有七名训练男性，限制膝前移的负重实验未提供手机视频个体纠正阈值。"},
+    {"id": "REF-SQUAT-DEPTH-ROM-001", "title": "Zawadka 等（2020），自重深蹲的活动幅度与深度", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7429430/", "adopted": "解释膝活动幅度与深度的关系；60 人三维光学实验，手机二维膝角只作辅助读数。"},
+    {"id": "REF-MOTION-VALID-002", "title": "Iizuka 等（2026），固定机位单目深蹲的投影偏差", "url": "https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2026.1831625/full", "adopted": "跨组解释需匹配机位，实际误差由本系统单独核验。"},
     {"id": "REF-VALUE-005", "title": "Kinovea 2025.1 Guidelines to minimize errors", "url": "https://kinovea.readthedocs.io/en/latest/measurement/guidelines.html", "accessed": "2026-11-05", "adopted": "固定机位、运动平面、图像质量与二维测量边界", "status": "方案借鉴；拍摄引导已实现，测量有效性未验证"},
     {"id": "REF-MOTION-001", "title": "Lorenzetti et al. (2018), How to squat?", "url": "https://link.springer.com/article/10.1186/s13102-018-0103-7", "correction_url": "https://link.springer.com/article/10.1186/s13102-020-0160-6", "accessed": "2026-11-05", "adopted": "参考须限定站距、脚角、经验、负重；已核2020正负号勘误", "status": "方案借鉴；未采用数值作为二维纠正阈值", "limitation": "原研究采用三维动捕、背部持杆及杠铃，不直接给出杯式深蹲标准"},
     {"id": "REF-MOTION-002", "title": "Heiderscheit et al. (2011), Effects of step rate manipulation on joint mechanics during running", "url": "https://pubmed.ncbi.nlm.nih.gov/20581720/", "doi": "10.1249/MSS.0b013e3181ebedf4", "accessed": "2026-11-05", "adopted": "区分恒速跑步机、个体偏好步频与户外场景", "status": "方案借鉴；不采用统一步频或康复建议", "limitation": "不能由该实验推出所有人的最优步频或本项目测量准确率"}

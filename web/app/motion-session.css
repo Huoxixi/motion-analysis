@@ -141,6 +141,8 @@ body.studio-editor .motion-import-tips .capture-instructions li > div {
 body.studio-editor .motion-import-tips .capture-instructions strong { color: var(--label); font-size: 15px; }
 body.studio-editor .motion-import-tips .capture-instructions p { color: var(--secondary); font-size: 14px; margin: 0; }
 .motion-session-heading { margin: 0 0 14px; }
+.motion-session-heading #squat-framing { color: var(--label); line-height: 1.45; max-width: 42em; }
+.motion-session-heading #squat-tempo-preview { color:var(--label); font-weight:600; white-space:pre-line; line-height:1.5; }
 body.studio-editor .motion-session-heading h2 { font-size: clamp(25px,3vw,36px); letter-spacing: -.045em; margin: 0; }
 .motion-session-heading p { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--secondary); margin: 5px 0 0; overflow-wrap: anywhere; }
 html[data-interface=motion] #session-reader[open] {
@@ -204,3 +206,41 @@ body.studio-editor[data-studio-mode=motion] :is(.motion-session-heading,.motion-
   html[data-interface=motion] body.studio-editor .motion-hero-actions #guide-choose { transition: none; }
 }
 body.viewing-history-record :is(#fresh-analysis,#analyze,#remove-primary,#remove-compare,#add-compare,#open-result,#load-cache,#capture-guide,.studio-setup){display:none!important}
+
+html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty :is(.capture-guide,.stage,.workspace,.editor) {background:transparent;box-shadow:none;border:0}
+html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty main {padding:16px!important}
+/* Video intake. Keep the recording instructions together, away from analysis settings. */
+html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .guide-content {
+  max-width:1040px;gap:32px;padding:32px 16px;
+}
+html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .motion-hero {
+  padding:0;min-height:0;border:0;box-shadow:none;background:transparent;border-radius:0;color:var(--label);
+}
+body.studio-editor.empty .motion-hero .motion-hero-art {display:none}
+body.studio-editor.empty .motion-hero .motion-hero-copy {
+  display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 24px;max-width:none;width:100%;color:var(--label);
+}
+html body.studio-editor.empty .motion-hero .motion-hero-copy h2 {font-size:32px;line-height:1.25;letter-spacing:-.02em;margin:0;color:var(--label)}
+html body.studio-editor.empty .motion-hero .motion-hero-copy p {margin:0;font-size:16px;color:var(--secondary);width:auto;max-width:none}
+body.studio-editor.empty .motion-hero-actions {grid-column:2;grid-row:1/3}
+html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .motion-hero-actions #guide-choose {margin:0;padding:8px 24px;min-height:48px}
+html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .motion-import-layout {gap:32px;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}
+html[data-interface=motion] body.studio-editor.empty .motion-import-layout > section {padding:24px;border-radius:16px}
+body.studio-editor.empty .motion-import-layout h3 {margin:0 0 16px;font-size:20px}
+body.studio-editor.empty .motion-import-tips h3 {margin-bottom:4px}
+body.studio-editor.empty .motion-import-tips #guide-subtitle {margin:0 0 16px}
+.motion-import-layout .motion-import-task {gap:4px 8px}
+.motion-import-layout .motion-import-status:empty,.motion-import-layout .motion-sampling-control small:empty {display:none}
+.motion-import-layout .motion-sampling-control {margin-top:8px;gap:4px 8px}
+.motion-import-layout .motion-shot-pair {gap:8px}
+html[data-interface=motion] body.studio-editor.empty .motion-import-layout select:is(#task,#motion-sampling) {padding:8px 32px 8px 16px}
+@media(max-width:760px) {
+  html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .guide-content {padding:16px 0;gap:32px}
+  html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .motion-import-layout {grid-template-columns:minmax(0,1fr);gap:32px}
+  html[data-interface=motion] body.studio-editor.empty .motion-import-layout > section {padding:16px}
+  html body.studio-editor.empty .motion-hero .motion-hero-copy h2 {font-size:26px}
+  body.studio-editor.empty .motion-hero .motion-hero-copy {grid-template-columns:1fr}
+  body.studio-editor.empty .motion-hero-actions {grid-area:auto;margin-top:8px}
+  html[data-interface=motion] body.studio-editor[data-studio-mode=motion].empty .motion-hero-actions #guide-choose {width:100%}
+  html[data-interface=motion] body.studio-editor.empty .motion-import-layout select:is(#task,#motion-sampling) {padding-inline:8px 24px;font-size:14px}
+}

@@ -10,6 +10,7 @@ import sqlite3
 
 from .app_errors import AppRequestError
 from .paths import ROOT
+from .squat_reference_group import compare_groups, summarize_record
 
 HISTORY_PREFIX = '/api/app/motion/history'
 HISTORY_ID = re.compile(r'[a-f0-9]{64}')
@@ -74,9 +75,10 @@ def validate(raw, rid):
 
 
 class MotionHistory:
-    def __init__(self, directory=None):
+    def __init__(self, directory=None, *, disk_limit=None):
         self.directory = directory or ROOT / 'data' / 'private' / 'motion-history'
         self.path = self.directory / 'reviews.sqlite3'
+        self.disk_limit = disk_limit
 
     def connect(self):
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -85,6 +87,7 @@ class MotionHistory:
             db.execute('CREATE TABLE IF NOT EXISTS reviews '
                        '(id TEXT PRIMARY KEY, title TEXT NOT NULL, saved TEXT NOT NULL, task TEXT NOT NULL, body BLOB NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY)')
+            db.execute('CREATE TABLE IF NOT EXISTS squat_reference (slot INTEGER PRIMARY KEY CHECK(slot=1), review_id TEXT NOT NULL)')
         except Exception:
             db.close()
             raise
@@ -94,9 +97,48 @@ class MotionHistory:
         if not self.path.exists():
             return []
         with closing(self.connect()) as db:
-            rows = db.execute('SELECT id,title,saved,task FROM reviews ORDER BY saved DESC').fetchall()
-        return [dict(id=rid, title=title, dateTime=date, task=task, kind='personal', available=True)
-                for rid,title,date,task in rows]
+            rows = db.execute('SELECT id,title,saved,task,ref.review_id IS NOT NULL FROM reviews '
+                              'LEFT JOIN squat_reference AS ref ON ref.review_id=reviews.id ORDER BY saved DESC').fetchall()
+        return [dict(id=rid, title=title, dateTime=date, task=task, kind='personal', available=True,
+                     **({'squatReference': True} if pinned else {}))
+                for rid,title,date,task,pinned in rows]
+
+    def compare_squat_reference(self, body):
+        ids, side = body.get('ids'), body.get('side')
+        if (body.keys() != {'ids', 'side', 'confirmed'} or body['confirmed'] is not True
+                or side not in ('left', 'right') or not isinstance(ids, list) or not 2 <= len(ids) <= 12
+                or not all(isinstance(i, str) and HISTORY_ID.fullmatch(i) for i in ids) or len(set(ids)) != len(ids)):
+            invalid()
+        groups = []
+        if not self.path.exists():
+            raise AppRequestError(404, 'history_not_found')
+        with closing(self.connect()) as db:
+            db.execute('BEGIN')
+            ref = db.execute('SELECT review_id FROM squat_reference WHERE slot=1').fetchone()
+            for rid in ids:
+                row = db.execute('SELECT body,saved FROM reviews WHERE id=? AND task=?', (rid, 'bodyweight_squat')).fetchone()
+                if not row:
+                    raise AppRequestError(404, 'history_not_found')
+                groups.append({'id': rid, 'saved': row[1], **summarize_record(json.loads(row[0])['payload'], side)})
+        groups.sort(key=lambda g:g['saved'])
+        return compare_groups(groups, ref[0] if ref else None)
+
+    def set_squat_reference(self, body):
+        rid, previous = body.get('id'), body.get('previous')
+        if (body.keys() != {'id', 'previous'} or not isinstance(rid, str) or not HISTORY_ID.fullmatch(rid)
+                or (previous is not None and (not isinstance(previous, str) or not HISTORY_ID.fullmatch(previous)))):
+            invalid()
+        with closing(self.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            if not db.execute('SELECT 1 FROM reviews WHERE id=? AND task=?',(rid,'bodyweight_squat')).fetchone():
+                raise AppRequestError(404, 'history_not_found')
+            active = db.execute('SELECT review_id FROM squat_reference WHERE slot=1').fetchone()
+            current = active[0] if active else None
+            if current != rid:
+                if previous != current:
+                    raise AppRequestError(409, 'reference_changed')
+                db.execute('INSERT OR REPLACE INTO squat_reference VALUES (1,?)', (rid,))
+        return {'reference_id': rid}
 
     def read(self, rid):
         if not self.path.is_file() or not HISTORY_ID.fullmatch(rid):
@@ -135,7 +177,7 @@ class MotionHistory:
             if migration and db.execute('SELECT 1 FROM removed WHERE id=?',(rid,)).fetchone():
                 return None
             total = db.execute('SELECT COALESCE(SUM(length(body)),0) FROM reviews').fetchone()[0]
-            if total + len(body) > DISK_LIMIT:
+            if total + len(body) > (DISK_LIMIT if self.disk_limit is None else self.disk_limit):
                 raise AppRequestError(507, 'history_storage_full')
             db.execute('INSERT INTO reviews VALUES (?,?,?,?,?)',(rid,label or '训练复盘',saved,task,body))
             db.execute('DELETE FROM removed WHERE id=?',(rid,))
@@ -147,5 +189,6 @@ class MotionHistory:
         if self.path.exists():
             with closing(self.connect()) as db, db:
                 if db.execute('DELETE FROM reviews WHERE id=?',(rid,)).rowcount:
+                    db.execute('DELETE FROM squat_reference WHERE review_id=?', (rid,))
                     db.execute('INSERT OR IGNORE INTO removed VALUES (?)',(rid,))
 

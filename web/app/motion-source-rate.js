@@ -262,6 +262,18 @@ export async function registeredSourceRate(source,origin,request=fetch){
   }catch{return null;}
 }
 
+// Seeking exactly to e.g. 4 * 1001 / 30000 can truncate to the last
+// microsecond of frame 3. Move only boundary seeks inside the intended
+// presentation, never the reported source time or an arbitrary user seek.
+export function constantFrameSeek(config,duration,t){
+  const fps=config?.source_fps;
+  if(config?.source_rate_basis!=='constant'||!Number.isFinite(fps)||fps<1||fps>240||
+     !Number.isFinite(duration)||!Number.isFinite(t)||t<=0||t>=duration)return t;
+  const start=Math.round(t*fps)/fps;
+  if(Math.abs(t-start)>1e-6||start>=duration)return t;
+  return start+Math.min(.002,.5/fps,(duration-start)/2);
+}
+
 export function precisionSourcePlan(frameTimes,duration,interval,selection){
   if(!Array.isArray(frameTimes)||frameTimes.length<2||!Number.isFinite(duration)||duration<=0||duration>60)return null;
   const start=interval?.start??0,end=interval?.end??duration;
@@ -280,9 +292,10 @@ export function precisionSourcePlan(frameTimes,duration,interval,selection){
     const t=selection.seconds,idx=frameAt(t);
     if(!Number.isFinite(t)||t<start||t>=end||idx<0)return null;
     anchor=frameTimes[idx]>=start?frameTimes[idx]:t;
+    if(Math.round(anchor*1e6)/1e6>=end)return null;
     selected={...selection,seconds:anchor};
   }
-  let times=frameTimes.filter(t=>t>=start && t<end);
+  let times=frameTimes.filter(t=>t>=start && t<end && Math.round(t*1e6)/1e6<end);
   if(anchor!==null&&!times.includes(anchor))times.unshift(anchor);
   if(!times.length)return null;
   const max=Math.min(1800,Math.ceil((end-start)*30-1e-7));

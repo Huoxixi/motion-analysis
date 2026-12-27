@@ -4,6 +4,7 @@ No world-plane reconstruction, knee-over-toe rule, or calibrated visibility.
 Image edges are matched to a currently qualified heel/forefoot footprint.
 """
 import math
+from statistics import median
 import cv2
 import numpy as np
 from .feet import qualified_foot
@@ -12,6 +13,19 @@ from .paths import project_path
 
 VERSION='squat-foot-local-ground-v1'
 REFERENCE=json.loads(project_path('configs/squat-ground-reference.json').read_text(encoding='utf-8'))
+
+def parallel_depth_state(value, band):
+    """Apply the project goal to one qualified low point and its perturbation interval."""
+    if (not isinstance(band, (list, tuple)) or len(band) != 2
+            or not all(type(v) in (int, float) and math.isfinite(v) for v in (value, *band))
+            or not -90 <= band[0] <= value <= band[1] <= 90):
+        return 'unknown'
+    limit = REFERENCE['parallel_tolerance_deg']
+    if -limit < band[0] and band[1] < limit:
+        return 'met'
+    if band[1] < -limit or band[0] > limit:
+        return 'outside'
+    return 'boundary'
 
 
 def line_angle(line,width,height):
@@ -83,6 +97,45 @@ def detect_ground(frame,native):
                       method='current_foot_region_and_local_image_edge',region_locator=locator,candidate_count=len(candidates),
                       world_plane_calibrated=False,contact_certified=False)
     return out
+
+
+def check_ground_sequence(anchor, neighbours, side):
+    """Check an anchor line against the same foot. Never borrow or confirm a line."""
+    def candidate(n):
+        return (n.get('ground') or {}).get('by_side',{}).get(side,{})
+    current = candidate(anchor)
+    if current.get('status') != 'candidate':
+        return {'status':'unavailable','reason':current.get('reason','no_anchor_line')}
+    w,h = anchor['width'],anchor['height']
+    line = current['line']
+    angle = line_angle(line,w,h)
+    x,y = (np.mean(line,axis=0)*[w,h]).tolist()
+    if abs(angle)>30 or math.dist(*np.multiply(line,[w,h]))<16:
+        return {'status':'unavailable','reason':'weak_anchor_line'}
+    evidence = []
+    for dt,n in neighbours:
+        g = candidate(n)
+        if (n.get('reason') or n.get('width')!=w or n.get('height')!=h
+                or g.get('status')!='candidate'):
+            continue
+        other = g['line']
+        theta = line_angle(other,w,h)
+        if abs(theta)>30 or math.dist(*np.multiply(other,[w,h]))<16:
+            continue
+        px,py = other[0][0]*w,other[0][1]*h
+        offset = py + (x-px)*math.tan(math.radians(theta))-y
+        evidence.append((dt,theta,offset))
+    before = [a for t,a,_ in evidence if t<0]
+    after = [a for t,a,_ in evidence if t>0]
+    support = sum(abs(a-angle)<=2 and abs(d)<=.015*h for _,a,d in evidence)
+    stats = dict(support=support,observed=len(evidence))
+    if min(len(before),len(after))<2:
+        state='limited'
+    elif abs(median(before)-median(after))>2 or support*2<=len(evidence):
+        return dict(status='unavailable',reason='ground_inconsistent',**stats)
+    else:
+        state='consistent'
+    return dict(current,angle_deg=angle,sequence=state,**stats)
 
 
 def thigh_geometry(hip, knee, ground_line, width, height):

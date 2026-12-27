@@ -8,11 +8,13 @@ from copy import deepcopy
 import math
 import statistics
 import numpy as np
-from .tracking_math import box_value, overlap
+from .tracking_math import overlap
 
-VERSION = 'motion-foreground-torso-legs-v1'
+VERSION = 'motion-foreground-torso-legs-v2'
 PARAMETERS = {'minimum_box_area_ratio': .08, 'maximum_center_x_offset': .28,
               'minimum_torso_pixels': 12., 'initial_area_dominance': 3.,
+              'edge_margin': .01, 'central_offset': .15, 'edge_area_dominance': 1.25,
+              'edge_overlap_max': .08, 'edge_bottom_gap_min': .15,
               'acquisition_seconds': .3, 'acquisition_samples': 6,
               'maximum_gap_seconds': .2, 'maximum_center_step_box_ratio': .35,
               'minimum_box_overlap': .35, 'ambiguous_overlap': .3,
@@ -29,10 +31,28 @@ def torso_length(row, width, height):
     if min(lengths)<PARAMETERS['minimum_torso_pixels'] or max(lengths)>2*min(lengths):return None
     return statistics.mean(lengths)
 
+def box_value(row):
+    box=np.asarray(row.get('box',[]),float)
+    if box.shape!=(4,) or not np.isfinite(box).all() or (box[2:]<=box[:2]).any():return None
+    return box
+
+
 def _majority_covered(box, other):
     """A large rival can contain the selected box despite low intersection-over-union."""
     extent = np.maximum(0, np.minimum(box[2:], other[2:]) - np.maximum(box[:2], other[:2]))
     return 2 * np.prod(extent) >= np.prod(box[2:] - box[:2])
+
+
+def _separate_edge_rival(box, other, width, height):
+    """A cropped person outside the acquisition zone may still be a large box."""
+    p = PARAMETERS
+    offset = abs((other[0] + other[2]) / (2 * width) - .5)
+    at_edge = min(other[0], width - other[2]) <= width * p['edge_margin']
+    return (at_edge and offset > p['maximum_center_x_offset']
+            and abs((box[0] + box[2]) / (2 * width) - .5) <= p['central_offset']
+            and box[3] - other[3] >= p['edge_bottom_gap_min'] * height
+            and np.prod(box[2:] - box[:2]) >= p['edge_area_dominance'] * np.prod(other[2:] - other[:2])
+            and overlap(box, other) <= p['edge_overlap_max'])
 
 
 def _selection_candidates(rows, width, height, roi):
@@ -76,10 +96,12 @@ class MotionSubjectLock:
     Once lost or ambiguous, never substitute a different track automatically.
     Stored boxes only validate association; they never generate an output pose.
     """
-    def __init__(self, *, maximum_gap_seconds=None, entry_requires_foreground=True, recovery_samples=0, observation_scope='full'):
+    def __init__(self, *, maximum_gap_seconds=None, entry_requires_foreground=True, recovery_samples=0, observation_scope='full',
+                 allow_edge_rivals=False):
         if observation_scope not in ('full', 'partial'):
             raise ValueError('invalid_observation_scope')
         self.observation_scope = observation_scope
+        self.allow_edge_rivals = allow_edge_rivals
         if type(recovery_samples) is not int or recovery_samples not in (0, 2, 3, 4, 5, 6, 7, 8):
             raise ValueError('invalid_subject_recovery_samples')
         self.recovery_samples = recovery_samples
@@ -190,8 +212,11 @@ class MotionSubjectLock:
                 if ((requires_position and (area/(width*height)<p['minimum_box_area_ratio'] or
                     abs((box[0]+box[2])/2/width-.5)>p['maximum_center_x_offset'])) or
                     support_length(r,width,height) is None):continue
-                other=max([float(np.prod(box_value(x)[2:]-box_value(x)[:2])) for x in eligible if x is not r] or [0.])
-                if other and area/other<p['initial_area_dominance']:continue
+                rivals = [box_value(x) for x in eligible if x is not r]
+                if any(area < p['initial_area_dominance'] * np.prod(other[2:] - other[:2])
+                       and not (self.allow_edge_rivals and _separate_edge_rival(box, other, width, height))
+                       for other in rivals):
+                    continue
                 candidates.append(r)
             if len(candidates)==1:
                 r=candidates[0];box=box_value(r)

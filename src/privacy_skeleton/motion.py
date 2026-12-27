@@ -6,7 +6,7 @@ Event thresholds below are engineering segmentation hypotheses, not advice.
 """
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy, deepcopy
 import json
 import math
 import statistics
@@ -300,7 +300,11 @@ class MotionAnalysis:
         self.candidates = []
         self.view_evidence = []
         self.view_segmentation = None
-        self.subject_lock = MotionSubjectLock() if self.config['subject_mode'] in ('foreground_v1','foreground_v2') else None
+        self.subject_lock = None
+        if self.config['subject_mode'] in ('foreground_v1', 'foreground_v2'):
+            self.subject_lock = MotionSubjectLock(allow_edge_rivals=(
+                self.config['subject_mode'] == 'foreground_v2' and self.config['task'] == 'bodyweight_squat'
+                and not self.config.get('subject_selection')))
         selection = self.config.get('subject_selection')
         self.subject_scan = MotionSubjectScan(selection, self.subject_lock, MAX_SAMPLES) if selection else None
         self.subject_status = None
@@ -498,7 +502,8 @@ class MotionAnalysis:
     def _resolve_views(self):
         config=self.config
         if config['view']=='auto':
-            result=segment_views(self.samples,self.view_evidence,config['duration_seconds'])
+            result=segment_views(self.samples,self.view_evidence,config['duration_seconds'],
+                                 confirm_profiles=config['task']=='bodyweight_squat')
             labels=result.pop('labels');self.view_segmentation=result
             segments=result['segments']
         else:
@@ -528,6 +533,37 @@ class MotionAnalysis:
             selected['side_selection_state']='resolved' if view=='side' else 'not_applicable'
             if 'squat_observation' in old:selected['squat_observation']=deepcopy(old['squat_observation'])
             self.samples[i]=selected
+
+    def squat_preview(self):
+        """One provisional return to standing, using only the prefix already seen."""
+        if (self.config['task'] != 'bodyweight_squat' or not self.subject_scan
+                or len(self.samples) < 3):
+            return None
+        last = self.samples[-1]
+        if last.get('reason') or last.get('track_id') is None or last.get('view') != 'side':
+            return None
+        # Only resolve the observed prefix on a possible return. Never write
+        # provisional view/side choices into the session's final observations.
+        threshold = SEGMENTATION['squat_extended_deg']
+        def returned(side):
+            old, new = (row.get('side_measurements', {}).get(side, {})
+                        .get('metrics', {}).get('knee_flexion_deg') for row in self.samples[-2:])
+            return old is not None and new is not None and old > threshold >= new
+        if not any(returned(side) for side in ('left','right')):
+            return None
+        rows = self.samples
+        if self.candidates:
+            prefix = copy(self)
+            prefix.samples = list(self.samples)
+            prefix._resolve_views()
+            rows = prefix.samples
+        events = squat_events(rows)
+        if not events or events[-1]['end'] != last['source_seconds']:
+            return None
+        retained, _ = separate_stepping(rows, events[-1:])
+        if not retained:
+            return None
+        return dict(retained[0], track_id=last['track_id'], provisional=True)
 
     def report(self, revision):
         if self.config['view']=='auto' or self.config['side']=='auto':self._resolve_views()

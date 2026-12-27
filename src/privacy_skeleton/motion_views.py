@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import statistics
 
-VERSION = 'motion-view-segmentation-v2'
+VERSION = 'motion-view-segmentation-v3'
 PARAMETERS = {'front_shoulder_min': .50, 'front_hip_min': .30,
               'side_shoulder_max': .34, 'side_hip_max': .29,
               'window_seconds': .2, 'minimum_stable_seconds': .5,
@@ -17,6 +17,10 @@ PARAMETERS = {'front_shoulder_min': .50, 'front_hip_min': .30,
               'profile_shoulder_perpendicular_max': .42,
               'profile_hip_perpendicular_max': .35,
               'profile_nose_offset_min': .65,
+              'profile_eye_span_max': .04,
+              'profile_ear_offset_min': .08,
+              'profile_ear_span_max': .10,
+              'profile_compact_hip_max': .25,
               'stability_context_seconds': .75,
               'stability_support_samples': 6,
               'stability_max_missing_seconds': .4}
@@ -53,12 +57,24 @@ def orientation_evidence(rows, detected, width, height, owner):
     def transverse(a,b):
         return (abs((a[0]-b[0])*axis[1]-(a[1]-b[1])*axis[0])/axis_length/torso
                 if axis_length>1 else None)
+    # In profile the two eye points can coincide. Dividing by that baseline
+    # would amplify pixel noise. Check both ears against the nose instead.
+    ear_direction = None
+    left_ear, right_ear = point(3), point(4)
+    if all(p is not None for p in (nose, le, re, left_ear, right_ear)):
+        offsets = [(ear[0] - nose[0]) / torso for ear in (left_ear, right_ear)]
+        if (math.dist(le, re) <= PARAMETERS['profile_eye_span_max'] * torso
+                and math.dist(left_ear, right_ear) <= PARAMETERS['profile_ear_span_max'] * torso
+                and offsets[0] * offsets[1] > 0
+                and min(map(abs, offsets)) >= PARAMETERS['profile_ear_offset_min']):
+            ear_direction = 1 if offsets[0] > 0 else -1
     return {'shoulder_ratio':round(math.dist(ls,rs)/torso,5),
             'hip_ratio':round(math.dist(lh,rh)/torso,5),
             'face_balanced':face_balanced,'track_id':owner,
             'shoulder_perpendicular_ratio':transverse(ls,rs),
             'hip_perpendicular_ratio':transverse(lh,rh),
             'nose_offset':nose_offset,
+            'profile_ear_direction':ear_direction,
             'torso_pixels':torso}
 
 
@@ -110,7 +126,30 @@ def supported_fragments(samples,evidence,candidates):
     return supported
 
 
-def segment_views(samples, evidence, duration):
+def _confirm_compact_profiles(samples, evidence, labels, group):
+    """Accept only observed profiles bounded by same-direction side views."""
+    left = None
+    for i, label in enumerate(labels):
+        if label is None:
+            continue
+        if (left is not None and i > left + 1 and label == labels[left] == 'side'
+                and group[left] == group[i]
+                and samples[i]['source_seconds'] - samples[left]['source_seconds']
+                    <= PARAMETERS['stability_context_seconds']):
+            direction = evidence[left].get('profile_ear_direction')
+            span = evidence[left+1:i]
+            if (direction and evidence[i].get('profile_ear_direction') == direction
+                    and all(e.get('profile_ear_direction') == direction
+                            and e.get('shoulder_perpendicular_ratio') is not None
+                            and e.get('hip_perpendicular_ratio') is not None
+                            and e['shoulder_perpendicular_ratio'] <= PARAMETERS['profile_shoulder_perpendicular_max']
+                            and e['hip_perpendicular_ratio'] <= PARAMETERS['profile_compact_hip_max']
+                            for e in span)):
+                labels[left+1:i] = ['side'] * len(span)
+        left = i
+
+
+def segment_views(samples, evidence, duration, *, confirm_profiles=False):
     """Same-track centered temporal evidence; invalid frames never get filled."""
     n=len(samples);labels=[None]*n;blocks=[];block=[]
     for i,(sample,e) in enumerate(zip(samples,evidence)):
@@ -134,6 +173,8 @@ def segment_views(samples, evidence, duration):
             smooth={**evidence[i],'shoulder_ratio':statistics.median(x['shoulder_ratio'] for x in neighborhood),
                     'hip_ratio':statistics.median(x['hip_ratio'] for x in neighborhood)}
             labels[i]=classify(smooth)
+    if confirm_profiles:
+        _confirm_compact_profiles(samples, evidence, labels, group)
     def runs(values):
         start=0
         while start<n:

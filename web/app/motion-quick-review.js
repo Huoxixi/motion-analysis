@@ -132,7 +132,7 @@ export function createQuickReview(engine){
   try{const item=await analyzeReference(f,q('custom-view').value,text=>q('status').textContent=text);if(ticket!==epoch||active().file!==source)return;custom.push(item);q('status').textContent='参考已加入本次会话';renderReferences(item.id);}
   catch(e){q('status').textContent=e.message;}finally{loading=false;controls();}
  };
- q('save-reference').onclick=async()=>{if(!reference?.file)return;try{await saveReference(reference);q('status').textContent='已保存到这台电脑';}catch{q('status').textContent='本机空间不足，参考仍保留在本次会话中。';}};
+ q('save-reference').onclick=async()=>{if(!reference?.file)return;try{await saveReference(reference);q('status').textContent=demoReferences?'已保留在本次演示页面，刷新后清除':'已保存到这台电脑';}catch{q('status').textContent='本机空间不足，参考仍保留在本次会话中。';}};
  q('reference').onchange=()=>selectReference(q('reference').value,true).catch(e=>q('status').textContent=e.message);
  q('sync').onchange=()=>{stop();land();};q('action').onchange=()=>select(Number(q('action').value),true);
  q('bones').onclick=()=>setBones(!bonesOnly);q('next').onclick=()=>select((index+1)%poses.length,true);
@@ -279,8 +279,16 @@ export function createQuickReview(engine){
 }
 
 function referenceDB(){const page=document.documentElement, scope=page.dataset.motionAccount;const key='skeleton-local-references-v1'+(scope&&!page.hasAttribute('data-motion-legacy')?`-${scope}`:'');return new Promise((resolve,reject)=>{const r=indexedDB.open(key,1);r.onupgradeneeded=()=>r.result.createObjectStore('references',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-async function readReferences(){const db=await referenceDB();try{return await new Promise((resolve,reject)=>{const r=db.transaction('references').objectStore('references').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}}
-async function saveReference(item){const db=await referenceDB();try{await new Promise((resolve,reject)=>{const tx=db.transaction('references','readwrite');const {url,...saved}=item;tx.objectStore('references').put(saved);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}}
+const demoReferences=globalThis.document?.documentElement?.hasAttribute('data-motion-demo')?new Map():null;
+async function readReferences(){
+ if(demoReferences)return [...demoReferences.values()];
+ const db=await referenceDB();try{return await new Promise((resolve,reject)=>{const r=db.transaction('references').objectStore('references').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}
+}
+async function saveReference(item){
+ const {url,...saved}=item;
+ if(demoReferences){demoReferences.set(item.id,saved);return;}
+ const db=await referenceDB();try{await new Promise((resolve,reject)=>{const tx=db.transaction('references','readwrite');tx.objectStore('references').put(saved);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}
+}
 
 export function referenceFromAnalysis(file,view,report,frames,width,height,sha){
  const p=lowPositions(report).find(p=>p.view===view&&validAction(p.action));if(!p)throw Error(`参考中还没有可用的${viewLabel(view)}动作片段，请换一段完整的同视角动作。`);

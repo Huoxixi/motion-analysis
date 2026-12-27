@@ -1,6 +1,7 @@
 """Describe bilateral projection cycles on a continuous frontal squat observation."""
 from dataclasses import dataclass
 import math
+from statistics import median
 
 
 VERSION = 'front-bilateral-projection-cycles-v1'
@@ -88,6 +89,75 @@ def _is_bilateral_return(sequence, low):
                          for i, height in enumerate(standing)) for pose in sequence)
     widths = [s.stance_width for s in sequence]
     return supporting >= 2 and max(widths) - min(widths) <= MAX_STANCE_WIDTH_CHANGE * sum(standing) / 2
+
+
+def front_departure(rows):
+    """Return the last observed standing sample before sustained bilateral descent.
+
+    A quiet prefix must precede the change. Never move the low point, fill gaps
+    or shorten a continuous slow descent merely because it starts near the top.
+    """
+    heights = [row['values']['hip_height_image'] for row in rows]
+    peak = heights.index(min(heights))
+    if peak < 5:
+        return 0
+    times = [row['source_seconds'] for row in rows]
+    drop = heights[0] - heights[peak]
+    band = PLATEAU_FRACTION * drop
+    if band <= 0:
+        return 0
+    exit_index = next((i for i in range(1,peak) if heights[0]-heights[i] > band), None)
+    if not exit_index or exit_index < 4 or times[exit_index-1] - times[0] < .25:
+        return 0
+    top = heights[:exit_index]
+    half = len(top)//2
+    if abs(median(top[:half]) - median(top[-half:])) > .4*band:
+        return 0
+    level = median(top)
+    last = max(i for i in range(exit_index) if heights[i] >= level - band/2)
+    if times[last]-times[0] < .25:
+        return 0
+    # Require follow-through, not an isolated dip, turn or missing leg.
+    after = [i for i in range(exit_index,peak+1) if times[i]-times[exit_index] <= .4]
+    if len(after) < 2 or any(heights[i] >= level-band/2 for i in after):
+        return 0
+    states = [_geometry(row) for row in rows[:after[-1]+1]]
+    if any(s is None for s in states) or min(states[last].thigh_to_shank) < MIN_STANDING_THIGH_TO_SHANK:
+        return 0
+    if not all(states[last].heights[k]-states[after[-1]].heights[k] >= band for k in (0,1)):
+        return 0
+    return last
+
+
+def front_return(window, block, next_start):
+    """Prefer the first stable return to standing to the coarse excursion gate."""
+    if not window['complete_candidate']:
+        return
+    high = next(r for r in block if r['source_seconds'] == window['start'])
+    level = high['values']['hip_height_image']
+    band = PLATEAU_FRACTION * (level-window['hip_height_image'])
+    tail = [row for row in block if window['end'] <= row['source_seconds']
+            <= min(window['end']+.6, next_start)]
+    if len(tail) < 3 or tail[0]['values']['hip_height_image'] >= level-band:
+        return
+    initial = _geometry(high)
+    if not initial:
+        return
+    previous = tail[0]['values']['hip_height_image']
+    for i, row in enumerate(tail):
+        pose = _geometry(row)
+        if not pose or pose.height < previous - band:
+            return
+        previous = max(previous, pose.height)
+        if (i and pose.height >= level-band and i+1 < len(tail)
+                and min(pose.thigh_to_shank) >= MIN_STANDING_THIGH_TO_SHANK
+                and abs(pose.stance_width-initial.stance_width) <= MAX_STANCE_WIDTH_CHANGE*level):
+            follow = _geometry(tail[i+1])
+            if follow and follow.height >= level-band and abs(follow.height-pose.height) <= band:
+                window['return_gate'] = window['end']
+                window['end'] = row['source_seconds']
+                window['end_frame_id'] = row['frame_id']
+                return
 
 
 def _outer_high(observations, states, anchor, peak, next_peak, direction):

@@ -18,7 +18,7 @@
     <div><span>拍摄角度</span><strong id="session-views"></strong></div>
   </div>
   <nav class="review-tabs" aria-label="复盘内容"><button id="tab-overview" aria-pressed="true">整组趋势</button><button id="tab-evidence" aria-pressed="false">动作细节</button><button id="tab-coach" aria-pressed="false">训练解读</button></nav>
-  <section class="rep-navigation" aria-label="动作片段"><div id="rep-list" role="group" aria-label="选看片段"></div></section>
+  <section class="rep-navigation" aria-label="动作片段"><h2 id="rep-navigation-title" hidden></h2><div id="rep-list" role="group" aria-label="选看片段"></div></section>
   <p id="session-observations" hidden></p>
 </div>
 <section id="review-media" class="review-media" aria-labelledby="review-media-title" hidden><header><h2 id="review-media-title">片段预览</h2><span id="media-position"></span></header>
@@ -28,11 +28,32 @@
     <p id="review-media-empty" hidden></p>
     <button id="review-enlarge" type="button" aria-label="放大画面" aria-expanded="false" aria-controls="review-media">放大</button>
   </div>
-  <div class="review-transport"><button id="review-segment-play" hidden>播放这一段</button><button id="review-segment-details">查看该段细节</button></div>
+  <div class="review-transport">
+    <button id="review-segment-play" type="button" hidden><svg class="transport-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path class="play-icon" d="M8 5.8v12.4a.9.9 0 0 0 1.4.8l9.2-6.2a1 1 0 0 0 0-1.6L9.4 5a.9.9 0 0 0-1.4.8Z"/><path class="pause-icon" d="M8 5a1.5 1.5 0 0 0-1.5 1.5v11a1.5 1.5 0 0 0 3 0v-11A1.5 1.5 0 0 0 8 5Zm8 0a1.5 1.5 0 0 0-1.5 1.5v11a1.5 1.5 0 0 0 3 0v-11A1.5 1.5 0 0 0 16 5Z"/></svg><span id="review-play-label">播放这一段</span></button>
+    <div id="review-playback-clock" hidden><input id="review-source-clock" class="source-clock" type="range" min="0" step="0.01" aria-label="播放进度"><div class="playback-time"><span id="review-elapsed"></span><span id="review-duration"></span></div></div>
+  </div>
+  <p id="review-playback-status" role="status" hidden></p>
+</section>
+<section id="review-phases" aria-labelledby="review-phases-title" hidden>
+  <header><h2 id="review-phases-title">动作阶段</h2><p>点选阶段，查看对应的局部动作。</p></header>
+  <ol id="review-phase-list"></ol>
+  <article id="review-phase-detail" aria-labelledby="review-phase-detail-title" hidden>
+    <header class="phase-detail-header">
+      <h3 id="review-phase-detail-title">局部观察</h3>
+      <div id="review-phase-parts" role="group" aria-label="选择查看部位">
+        <button type="button" data-part="leg" aria-pressed="true">髋膝踝</button>
+        <button type="button" data-part="trunk" aria-pressed="false">肩髋</button>
+      </div>
+    </header>
+    <p id="review-phase-observation"></p>
+    <canvas id="review-phase-canvas" width="640" height="360" role="img" aria-labelledby="review-phase-detail-title" aria-describedby="review-phase-observation" hidden></canvas>
+    <p id="review-phase-picture-status" role="status" hidden></p>
+  </article>
 </section>
 <section id="review-charts" class="chart-section" aria-label="动作曲线" hidden></section>
 <section id="review-coach" class="review-coach" hidden>
   <header><span class="coach-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 12a7 7 0 0 1-7 7H8l-5 3 1.4-5.4A8 8 0 1 1 20 12Z"/><path d="M7 12h3l1.5-3 2 6 1.5-3h2"/></svg></span><div><h2>训练解读</h2><p id="coach-context"></p></div></header>
+  <div id="coach-scope" role="group" aria-label="解读范围"><button type="button" data-scope="segment" aria-pressed="true">当前动作</button><button type="button" data-scope="group" aria-pressed="false">整组</button></div>
   <div id="coach-thread" aria-live="polite" aria-relevant="additions"></div>
   <div id="coach-prompts" class="coach-prompts"></div>
   <form id="coach-form"><label class="assistive-only" for="coach-question">输入训练问题</label><input id="coach-question" type="text" maxlength="300" placeholder="问问这次动作…" autocomplete="off"><button id="coach-send" aria-label="发送问题" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
@@ -47,6 +68,7 @@
 <div class="report-grid">
 <section id="evidence-layout" class="evidence-layout" hidden aria-label="动作证据画面">
 <details id="pose-details" class="visual-column" open><summary>证据画面</summary>
+ <div class="ground-edit-actions"><span>沿脚底前后方向，在地面上点选两点。</span><button type="button" id="cancel-ground">取消标线</button></div>
  <figure class="pose-figure"><figcaption><strong id="pose-caption">侧面低位</strong><span id="pose-time"></span></figcaption><div class="image-stage"><canvas id="pose-canvas" width="540" height="720" tabindex="0" aria-label="低位姿态；校准地面时可用方向键移动、回车选点、Esc取消"></canvas><p id="picture-missing" role="status" hidden></p></div><div class="image-actions"><button id="show-overlay" disabled aria-pressed="false">人物＋骨架</button><button id="show-skeleton" aria-pressed="true">骨架</button><button id="show-original" disabled aria-pressed="false">原片</button><button id="replay-source">回放动作</button></div></figure>
  <figure id="knee-figure" class="knee-figure"><figcaption><strong id="detail-caption">髋—膝—踝放大</strong></figcaption><canvas id="knee-canvas" width="680" height="360" aria-label="当前姿态的所选关节局部放大"></canvas><p id="detail-missing" class="caption" hidden>当前部位缺少观测，可切换其他部位。</p></figure>
 </details>

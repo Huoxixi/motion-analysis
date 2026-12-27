@@ -2,7 +2,7 @@ import {stageIntervals,observationIntervals} from './workbench-state.js';
 import {analysisRate,recordedAnalysisRate,supportsQuickAnalysis,selectedSamplingMode,motionRunConfig,sampleIndex,clock,motionSampleTimes,containedVideoRect} from './motion-state.js';
 import {detailCrop} from './motion-analysis-state.js';
 import {createMotionGroupReport} from './motion-group-report.js';
-import {createCaptureGuide} from './motion-capture-guide.js';
+import {createCaptureGuide,squatFramingHint,squatPreviewHint,squatTempoHint} from './motion-capture-guide.js';
 import {precisionSourcePlan} from './motion-source-rate.js';
 export function createMotionWorkbench(engine){
  const {$,active,state,loaded,moveTo,moveToGroupFrame,playGroupClip,pause,applySubjectSelection,bitmap,lowOverlayBlob,loadCached,openHistory,importVideo,message,quickReview,update:engineUpdate}=engine;
@@ -42,6 +42,78 @@ export function createMotionWorkbench(engine){
  const commandRow=node('div',null,'studio-command-row');commandRow.append($('task'),$('choose-file'),picker,$('analyze'),$('stop'),$('progress'),$('more-tools'));document.querySelector('main').prepend(commandRow,pickHint);
  const sessionHeading=node('header',null,'motion-session-heading'),sourceTitle=node('h2'),sourceMetadata=node('p');
  sessionHeading.append(sourceTitle,sourceMetadata);commandRow.before(sessionHeading);sessionHeading.hidden=true;
+ const framing=node('p');framing.id='squat-framing';framing.setAttribute('role','status');sessionHeading.append(framing);
+ const tempo=node('p');tempo.id='squat-tempo-preview';tempo.setAttribute('role','status');tempo.hidden=true;sessionHeading.append(tempo);
+ let lastTempo=null;
+ function showCaptureProgress(s,elapsed,preview){
+  if(active()!==s||!state.busy||sessionHeading.hidden)return;
+  const n=s.frames.length;
+  sourceMetadata.textContent='已处理 '+n+' 帧 · 用时 '+Math.round(elapsed/1000)+' 秒';
+  if(!framing.hidden){
+   const sample=s.frames.at(-1)?.sample;
+   const text=squatTempoHint(preview??lastTempo,sample);
+   lastTempo=text?(preview??lastTempo):null;
+   tempo.hidden=!text;
+   if(tempo.textContent!==text)tempo.textContent=text;
+  }
+  if(framing.hidden||n<3||n>3&&n%10!==0)return;
+  const hint=squatPreviewHint(s.frames.slice(-3).map(f=>f.sample));
+  if(hint!==framing.textContent)framing.textContent=hint;
+ }
+ const twin=node('section',null,'twin-result');
+ twin.hidden=true;
+ const twinText=node('div'),twinTitle=node('strong'),twinNote=node('span');
+ twinText.setAttribute('role','status');twinText.append(twinTitle,twinNote);
+ const twinOpen=btn('看我的分身',async()=>{
+  const value=twinState,slot=active();
+  if(!value.spatial || slot.report!==twinReport)return;
+  const {openSquatRoom}=await import('./squat-room-launch.js');
+  if(value!==twinState||slot.report!==twinReport)return;
+  pause();
+  openSquatRoom({packet:value.packet,record:{...value.record,spatial_motion:value.spatial},index:value.index,
+    onReturn:async(i,time)=>{if(active()===slot&&slot.report===value.record.report)await moveToGroupFrame(time);}});
+ },'primary');
+ const twinControl=btn('停止',()=>{
+  if(twinState.working){
+   twinAbort?.abort();paintTwin({working:false,retry:true,note:'已停止生成，原片和已有结果仍可回看。'});
+  }else beginTwin(active());
+ });
+ twinOpen.id='twin-open';twinControl.id='twin-control';
+ twin.append(twinText,twinOpen,twinControl);commandRow.after(twin);
+ let twinReport=null,twinAbort=null,twinState={};
+ function paintTwin(next){
+  Object.assign(twinState,next);
+  const {working,retry,note,done,total,spatial,cue}=twinState;
+  if(next.spatial){
+   const open=document.getElementById('squat-room-dialog');
+   if(open?.open&&spatial.runs.length)open.dispatchEvent(new CustomEvent('twinUpdated',{detail:spatial}));
+   const indices=next.indices;
+   twinState.index=indices[0];twinState.count=indices.length;
+   if(readerSnapshot?.report===twinReport)readerFrame.contentWindow?.postMessage({
+    type:'motion-studio-twin',token:readerTicket,spatial},location.origin);
+  }
+  const ready=!!twinState.count;
+  twinTitle.textContent=ready?'双侧分身 · 可看 '+twinState.count+' 段':working?'正在生成双侧分身':'先看原片复盘';
+  twinNote.textContent=note||(working?(total?'本机处理 '+done+' / '+total+' 帧，可先查看逐次复盘。':'正在核对人物和动作起止…'):
+    cue||'请保留全身侧拍，再试一次。');
+  twinOpen.textContent=spatial?.preliminary?'先看首段':'看我的分身';
+  twinOpen.hidden=!ready;twinControl.hidden=!working&&!retry;
+  twinControl.textContent=working?'停止':'重新生成';
+ }
+ async function beginTwin(slot){
+  twinAbort?.abort();
+  twinReport=slot.report;twinState={};twin.hidden=false;
+  const {signal}=twinAbort=new AbortController();
+  const valid=()=>!signal.aborted && slot===active() && slot.report===twinReport;
+  paintTwin({working:true});
+  try{
+   const {reconstruct}=await import('./squat-twin.js');
+   if(valid())await reconstruct(slot,signal,change=>{if(valid())paintTwin({working:false,...change});});
+  }catch(e){
+   if(valid())paintTwin({working:false,retry:true,note:'分身生成中断。可重新生成，或先查看原片和节奏。'});
+  }
+ }
+ window.addEventListener('pagehide',()=>twinAbort?.abort());
  const reader=$('session-reader'),readerFrame=$('session-reader-frame');
  let readerTicket=null,readerSnapshot=null;
  function releaseReader(){
@@ -50,18 +122,45 @@ export function createMotionWorkbench(engine){
   readerFrame.src='about:blank';
  }
  function pauseReader(){readerFrame.contentDocument?.querySelectorAll('video').forEach(video=>video.pause());}
- const reviewSession=btn('逐次复盘与解读',()=>{
+ function openReader(moment=null){
   const s=active();
   if(!s.report||state.busy||state.importing||state.exporting)return;
   pause();
   const assessment=s.derivedFor===s.report?s.derivedAssessment:null;
   if(readerSnapshot?.report!==s.report||readerSnapshot.assessment!==assessment){
-   readerSnapshot={slot:s,report:s.report,assessment};
+   readerSnapshot={slot:s,report:s.report,assessment,moment};
    readerTicket=crypto.randomUUID();
    readerFrame.src='/motion-analysis.html?studio=1#'+readerTicket;
+  }else if(moment){
+   readerSnapshot.moment=moment;
+   readerFrame.contentWindow.postMessage({type:'motion-studio-position',token:readerTicket,moment},location.origin);
   }
   reader.showModal();
- },'primary');
+ }
+ const reviewSession=btn('逐次复盘与解读',()=>openReader(),'primary');
+ const firstLook=node('section',null,'squat-first-look');
+ firstLook.hidden=true;firstLook.id='squat-first-look';
+ const firstText=node('div'),firstSummary=node('strong'),firstAdvice=node('p');
+ firstText.setAttribute('role','status');firstText.setAttribute('aria-atomic','true');
+ firstText.append(firstSummary,firstAdvice);
+ let firstReport=null,firstAssessment=null,firstMoment=null,firstTicket=0;
+ const jumpFirst=btn('',()=>{if(firstReport===active().report&&firstMoment)openReader(firstMoment);});
+ firstLook.append(firstText,jumpFirst);commandRow.after(firstLook);
+ function showFirstLook(s,visible){
+  const assessment=s.derivedFor===s.report?s.derivedAssessment:null;
+  const report=visible&&s.report?.config?.task==='bodyweight_squat'&&s.report.result_lifecycle?.status==='completed'?s.report:null;
+  if(report===firstReport&&assessment===firstAssessment)return;
+  firstReport=report;firstAssessment=assessment;firstMoment=null;firstLook.hidden=true;
+  const ticket=++firstTicket;
+  if(!report)return;
+  import('./motion-review-desk.js').then(({squatFirstLook})=>squatFirstLook(assessment?{...report,squat_assessment:assessment}:report))
+   .then(info=>{
+    if(!info||ticket!==firstTicket||report!==active().report)return;
+    firstSummary.textContent=info.summary;firstAdvice.textContent=info.advice;
+    firstMoment=info.moment;jumpFirst.hidden=!firstMoment;jumpFirst.textContent=info.label||'';
+    firstLook.hidden=false;
+   }).catch(()=>{if(ticket===firstTicket)firstLook.hidden=true;});
+ }
  reviewSession.id='motion-open-session-review';reviewSession.hidden=true;
  commandRow.insertBefore(reviewSession,$('more-tools'));
  const adjustViews=btn('调整视角片段',()=>$('adjust-segments').click());
@@ -85,10 +184,11 @@ export function createMotionWorkbench(engine){
   if(event.data.type!=='squat-analysis-ready')return;
   const record={report:assessment?{...report,squat_assessment:assessment}:report,
    source_identity:s.sourceIdentity,inference:s.inference,
+   spatial_motion:twinReport===report?twinState.spatial:null,
    frames:s.frames.filter(f=>typeof f.jpeg==='string'&&f.jpeg.startsWith('/9j/')).map(f=>({
     frame_id:f.sample.frame_id,source_seconds:f.source_seconds,jpeg:f.jpeg}))};
   readerFrame.contentWindow.postMessage({type:'motion-studio-record',token:readerTicket,generation:1,record,
-   mediaUrl:s.resultOnly?null:s.video.currentSrc,actions},location.origin);
+   mediaUrl:s.resultOnly?null:s.video.currentSrc,actions,moment:readerSnapshot.moment},location.origin);
  });
  const workspace=document.querySelector('.workspace');
  const groupReport=createMotionGroupReport({workspace,player:$('stage').parentElement,active,bitmap,overlayBlob:lowOverlayBlob,playClip:playGroupClip,
@@ -251,7 +351,7 @@ export function createMotionWorkbench(engine){
  preparation.id='motion-preparation';preparation.setAttribute('role','status');
  const retryPrepare=node('button','重试准备');retryPrepare.id='motion-prepare-retry';retryPrepare.type='button';retryPrepare.hidden=true;
  importTask.append(taskLabel,taskPicker,preparation,retryPrepare);
- const importForm=node('section',null,'motion-import-form');importForm.append(node('h3','训练设置'),importTask);
+ const importForm=node('section',null,'motion-import-form');importForm.append(node('h3','分析设置'),importTask);
  const importTips=node('section',null,'motion-import-tips');
  const tipsHeading=node('h3','拍摄建议');tipsHeading.id='motion-capture-heading';
  importTips.setAttribute('aria-labelledby',tipsHeading.id);importTips.append(tipsHeading);
@@ -282,8 +382,10 @@ export function createMotionWorkbench(engine){
  const openDemo=btn('查看深蹲示例',()=>{
   if(personalStudio&&embedded&&parent!==window)parent.postMessage({type:'motion-studio-navigate',page:'sample'},location.origin);
   else loadCached('clip2');
- },'motion-intake-link');shortcuts.append(openFile);
- if(!personalStudio||!embedded)shortcuts.append(openDemo);
+ },'motion-intake-link');
+ // The studio imports saved reports in Training history. This screen accepts video only.
+ if(!personalStudio||!embedded)shortcuts.append(openFile,openDemo);
+ else shortcuts.hidden=true;
  const samplingControl=node('label',null,'motion-sampling-control');
  const samplingLabel=node('span','分析精度');
  const samplingSelect=node('select');samplingSelect.id='motion-sampling';
@@ -292,7 +394,12 @@ export function createMotionWorkbench(engine){
  const samplingNote=node('small');samplingNote.id='motion-sampling-note';
  samplingSelect.setAttribute('aria-describedby',samplingNote.id);
  samplingControl.append(samplingLabel,samplingSelect,samplingNote);
- importForm.append(samplingControl,shortcuts);
+ const trimLabel=node('label',null,'motion-sampling-control');
+ const trim=node('input');trim.type='checkbox';trim.id='squat-auto-trim';trim.checked=false;
+ const trimStatus=node('small');trimStatus.id='squat-trim-status';
+ const trimLine=node('span');trimLine.append(trim,' 自动略过首尾正面站立等待（试用）');
+ trimLabel.append(trimLine,trimStatus);
+ importForm.append(samplingControl,trimLabel,shortcuts);
  importLayout.append(importForm,importTips);guideContent.append(hero,importLayout,captureHelp);
  const taskSelect=$('task'),chooseVideo=$('guide-choose'),guideSubtitle=$('guide-subtitle');
  const preferredSampling=new Map();
@@ -338,6 +445,11 @@ export function createMotionWorkbench(engine){
    const before=inImport?shortcuts:setup;
    samplingHome.insertBefore(samplingControl,before);
   }
+  trimLabel.hidden=samplingControl.hidden||task!=='bodyweight_squat'||selectedMode!=='quick'||document.documentElement.hasAttribute('data-motion-account');
+  trim.disabled=samplingSelect.disabled;
+  if(trimLabel.parentElement!==samplingHome)samplingControl.after(trimLabel);
+  const range=slot.report?.result_lifecycle?.standing_trim;
+  trimStatus.textContent=range?'本次分析 '+range.start.toFixed(2)+' 至 '+range.end.toFixed(2)+' 秒。原片已保留。':'可能改变站姿参考帧。比较站距时请保留整段。侧拍和手动选段不裁剪。';
   const taskHome=inImport?taskPicker:mode==='motion'&&active().report?toolsMenu:commandRow;
   if(taskSelect.parentElement!==taskHome){
    taskHome.prepend(taskSelect);
@@ -392,6 +504,13 @@ export function createMotionWorkbench(engine){
   for(const [name,intervals]of lanes){const row=node('div',null,'studio-track-row'),lane=node('div',null,'studio-track-lane');row.append(node('span',name),lane);lane.setAttribute('aria-label',name);if(!intervals.length)lane.append(node('span',name==='动作阶段'?(report.config?.task==='bodyweight_squat'?(s.actionReport===report?'当前没有可回看的动作片段':'正在整理动作片段'):'未找到完整动作候选'):'待确认','studio-track-empty'));for(const part of intervals){const button=btn(part.caption||part.label,()=>Number.isInteger(part.index)?quickReview.selectTrack(part.index,part.start):moveTo(part.start),'studio-track-part '+part.kind);button.style.left=((part.start-a)/(b-a)*100)+'%';button.style.width=((part.end-part.start)/(b-a)*100)+'%';button.title=`${part.label} ${clock(part.start)}–${clock(part.end)}`;button.setAttribute('aria-label',button.title);if(Number.isInteger(part.index))button.dataset.compact=(part.index+1)+(part.kind==='descent'?'前':'后');lane.append(button);}const marker=node('i',null,'studio-track-marker');lane.append(marker);tracks.append(row);}tracks.title=general?'骨架观测不清的时刻留空。':'阶段为当前二维观测候选；缺测处留空，不补画骨架。';}
  function update(){const s=active(),has=!!s.file,locked=state.busy||state.importing||state.exporting;
   if(readerSnapshot&&readerSnapshot.report!==s.report)releaseReader();
+  if(twinReport!==s.report){
+   twinAbort?.abort();twinState={};twinReport=null;twin.hidden=true;
+   if(!locked && mode==='motion' && !document.documentElement.hasAttribute('data-motion-account') &&
+      s.report?.config?.task==='bodyweight_squat' && s.report.result_lifecycle?.status==='completed' &&
+      !s.cached && !s.resultOnly && s.frames.some(f=>f.source instanceof Blob))beginTwin(s);
+  }
+  if(twinReport)twin.hidden=locked||quickReview.isOpen()||!$('analysis-panel').hidden;
   arrangeImport(has);
   document.body.classList.toggle('motion-loading-entry',!has&&(state.busy||state.importing));
   hero.setAttribute('aria-busy',String(!has&&locked));
@@ -425,6 +544,12 @@ export function createMotionWorkbench(engine){
   else if(!s.report&&picker.parentElement!==commandRow)commandRow.insertBefore(picker,$('stop'));
   pickHint.hidden=!pickAvailable||locked||!picking&&(!!s.report||!!s.subjectSelection);
   if(!pickHint.hidden)updatePickHint();
+  framing.hidden=sessionHeading.hidden||!!picking||!s.subjectSelection||taskSelect.value!=='bodyweight_squat';
+  if(framing.hidden||!state.busy||!s.frames.length){lastTempo=null;tempo.textContent='';tempo.hidden=true;}
+  if(!framing.hidden){
+   if(state.busy&&s.frames.length>=3)showCaptureProgress(s,performance.now()-state.analysisStart);
+   else framing.textContent=state.busy?'正在检查取景…':squatFramingHint(s.subjectSelection.box);
+  }
   if(picking)$('play').disabled=true;
   $('analyze').disabled=locked||!!picking||!has||!state.ready||!!s.cached||mode==='motion'&&!s.subjectSelection;$('analyze').textContent=s.pendingConfig?'按新设置重新分析':s.report?'重新分析':mode==='skeleton'?'开始提取':'开始分析';
   $('analyze').hidden=!has||state.busy||!!s.cached;$('choose-file').hidden=(embedded&&!personalStudio)||!has;
@@ -444,6 +569,8 @@ export function createMotionWorkbench(engine){
   adjustViews.disabled=locked;
   const detailed=quickReview.isOpen();
   const overview=review&&!detailed&&$('analysis-panel').hidden&&!picking;
+  showFirstLook(s,overview&&!state.importing&&!s.pendingConfig);
+  jumpFirst.disabled=locked;
   workspace.classList.toggle('motion-review-layout',overview);
   tracks.hidden=!analytical||overview;help.hidden=!state.busy||mode!=='motion'||!has||!!s.report;
   returnOverview.hidden=!detailed;
@@ -471,7 +598,7 @@ export function createMotionWorkbench(engine){
      ?precisionSourcePlan(slot.sourceFrameClock,slot.video.duration,config.analysis_range,slot.subjectSelection):null;
    if(sourcePlan?.selection)config.subject_selection=sourcePlan.selection;
    const times=sourcePlan?.times??uniformTimes;
-   return {s:slot,config,times,sourcePlan};
+   return {s:slot,config,times,sourcePlan,trim:!trimLabel.hidden&&trim.checked};
   });
   lastReport=null;setup.open=false;
   return plans;
@@ -497,5 +624,5 @@ export function createMotionWorkbench(engine){
  function focus(part,side,track=null){focusPart=['leg','knee','ankle','trunk','arm'].includes(part)?part:'leg';focusSide=side==='left'?'left':'right';focusTrack=track;focusSource=active().file;focusVisible=true;focusKey='';++focusDraw;update();draw();}
  function flow(step){const on=mode==='motion'&&step!=='explore';document.body.classList.toggle('studio-guided-report',on);document.body.dataset.reportStep=step;demoPane.hidden=step!=='teaching'||!demoRange;if(step!=='teaching')demoVideo.pause();if(embedded)parent.postMessage({type:'studio-report-active',value:on},location.origin);if(on){sourceVisible=true;update();}}
  function demonstration(info){if(!/^\/api\/app\/motion\/demos\/(stu2_70|stu2_71|stu3_67)\/video$/.test(info.video_url)||!Number.isFinite(info.start)||!Number.isFinite(info.end)||info.start<0||info.end<=info.start||info.end>60||document.body.dataset.reportStep!=='teaching')return;demoRange=info;demoPane.hidden=false;demoLabel.textContent=info.label+' · 非认证标准';if(demoVideo.getAttribute('src')!==info.video_url)demoVideo.src=info.video_url;else{demoVideo.currentTime=info.start;demoVideo.play().catch(()=>{});}}
- return {ready,update,draw,beforeAnalyze,complete,focus,flow,demonstration,syncRange,beginPicking};
+ return {ready,update,draw,beforeAnalyze,complete,focus,flow,demonstration,syncRange,beginPicking,showCaptureProgress};
 }
